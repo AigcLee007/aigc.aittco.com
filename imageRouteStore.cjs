@@ -12,7 +12,10 @@ const {
   withTransaction,
 } = require("./db.cjs");
 
-const VALID_TRANSPORTS = new Set(["openai-image", "gemini-native", "higgsfield-image"]);
+const { MODEL_ID: METASO_MODEL, UPSTREAM_MODEL: METASO_UPSTREAM_MODEL, TRANSPORT: METASO_TRANSPORT,
+  ORIGIN: METASO_ORIGIN, GENERATE_PATH: METASO_GENERATE_PATH, TASK_PATH: METASO_TASK_PATH,
+  API_KEY_ENV: METASO_API_KEY_ENV, hasMetasoImageKey, isMetasoImageRoute, isMetasoRouteReady } = require("./metasoImageApi.cjs");
+const VALID_TRANSPORTS = new Set(["openai-image", "gemini-native", "higgsfield-image", METASO_TRANSPORT]);
 const VALID_MODES = new Set(["async", "sync"]);
 const DEFAULT_SUPPORTED_QUALITIES = ["auto", "low", "medium", "high", "xhigh", "max"];
 const VALID_SUPPORTED_QUALITIES = new Set([...DEFAULT_SUPPORTED_QUALITIES, '0.25', '0.5', '1', '2']);
@@ -278,7 +281,7 @@ const mapRowToRoute = (row, { includeSecrets = false } = {}) =>
     upstreamModel: trimToString(row.upstream_model || ""),
     useRequestModel: parseBoolean(row.use_request_model, false),
     allowUserApiKeyWithoutLogin: parseBoolean(row.allow_user_api_key_without_login, false),
-    apiKeyEnv: trimToString(row.api_key_env || ""),
+    apiKeyEnv: row.transport === METASO_TRANSPORT ? METASO_API_KEY_ENV : trimToString(row.api_key_env || ""),
     pointCost: parsePoint(row.point_cost, 0),
     sizeOverrides: getMergedSizeOverrides(row),
     supportedQualities: getMergedSupportedQualities(row),
@@ -287,7 +290,7 @@ const mapRowToRoute = (row, { includeSecrets = false } = {}) =>
     isActive: parseBoolean(row.is_active, true),
     isDefaultRoute: parseBoolean(row.is_default_route, false),
     isDefaultNanoBananaLine: parseBoolean(row.is_default_nano_banana_line, false),
-    hasApiKey: Boolean(trimToString(row.api_key || "")),
+    hasApiKey: row.transport === METASO_TRANSPORT ? hasMetasoImageKey() : Boolean(trimToString(row.api_key || "")),
     createdAt: row.created_at ? fromDbDateTime(row.created_at) : null,
     updatedAt: row.updated_at ? fromDbDateTime(row.updated_at) : null,
     ...(includeSecrets ? { apiKey: trimToString(row.api_key || "") } : {}),
@@ -603,7 +606,8 @@ const getImageRouteById = async (
 
 const getImageRoutePricing = async () => {
   const catalog = await getImageRouteCatalog();
-  return catalog.routes.filter(route => !isMouxihubMidjourneyRoute(route) || isMidjourneyRouteReady(route)).map((route) => ({
+  return catalog.routes.filter(route => !isMouxihubMidjourneyRoute(route) || isMidjourneyRouteReady(route))
+    .filter(route => !isMetasoImageRoute(route) || isMetasoRouteReady(route)).map((route) => ({
     routeId: route.id,
     label: route.label,
     line: route.line,
@@ -817,6 +821,15 @@ const validateResolvedRouteConfig = (payload) => {
     mode !== "async" || !["higgsfield-soul-2", "higgsfield-soul-cinema"].includes(payload.model_family)
   )) {
     throw new Error("Higgsfield image routes require an asynchronous Soul model");
+  }
+
+  if ((transport === METASO_TRANSPORT || payload.model_family === METASO_MODEL) && (
+    transport !== METASO_TRANSPORT || payload.model_family !== METASO_MODEL || mode !== "async" ||
+    payload.base_url !== METASO_ORIGIN || generatePath !== METASO_GENERATE_PATH ||
+    payload.edit_path !== METASO_GENERATE_PATH || taskPath !== METASO_TASK_PATH ||
+    upstreamModel !== METASO_UPSTREAM_MODEL || useRequestModel || hasSizeOverrideModel(sizeOverrides)
+  )) {
+    throw new Error("MiniMax H3 图片线路须使用秘塔官方异步生图接口和模型");
   }
 
   if (allowUserApiKeyWithoutLogin && (transport !== "openai-image" || mode !== "async")) {

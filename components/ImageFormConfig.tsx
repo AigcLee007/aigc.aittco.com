@@ -234,12 +234,13 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
   }, [isMidjourney, aspectRatio, setAspectRatio]);
 
   const isHiggsfield = getHiggsfieldImageOptions(currentModel.id) !== null;
+  const isMetaso = selectedRoute.transport === 'metaso-image';
   const ratioOptions = useMemo(() => {
     const extraRatios = getImageModelExtraAspectRatios(currentModel.id).map((value) => ({
       label: value,
       value,
     }));
-    if (isHiggsfield) return extraRatios;
+    if (isHiggsfield || isMetaso) return extraRatios;
     const includeCustom = currentModel.supportsCustomRatio !== false;
     const merged = includeCustom
       ? [...BASE_RATIO_OPTIONS, ...extraRatios]
@@ -253,13 +254,13 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
         merged.findIndex((item) => item.value === option.value) === index &&
         (!isMidjourney || MIDJOURNEY_ASPECT_RATIOS.includes(option.value)),
     );
-  }, [currentModel.id, currentModel.supportsCustomRatio, isMidjourney, isHiggsfield]);
+  }, [currentModel.id, currentModel.supportsCustomRatio, isMidjourney, isHiggsfield, isMetaso]);
 
   useEffect(() => {
-    if (!isHiggsfield) return;
+    if (!isHiggsfield && !isMetaso) return;
     if (!ratioOptions.some(option => option.value === aspectRatio)) setAspectRatio('1:1');
-    if (quantity !== 1 && quantity !== 4) setQuantity(1);
-  }, [isHiggsfield, ratioOptions, aspectRatio, quantity, setAspectRatio, setQuantity]);
+    if (isHiggsfield && quantity !== 1 && quantity !== 4) setQuantity(1);
+  }, [isHiggsfield, isMetaso, ratioOptions, aspectRatio, quantity, setAspectRatio, setQuantity]);
 
   const gridClass =
     currentModel.panelLayout === 'nano-banana'

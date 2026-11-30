@@ -44,6 +44,10 @@ const {
   isHiggsfieldImageModel, isHiggsfieldImageRoute, hasHiggsfieldImageKey,
   buildHiggsfieldImageInput, submitHiggsfieldImage, pollHiggsfieldImage,
 } = require("./higgsfieldImageApi.cjs");
+const {
+  MODEL_ID: METASO_IMAGE_MODEL, isMetasoImageRoute, isMetasoRouteReady,
+  buildMetasoImageInput, submitMetasoImage, pollMetasoImage,
+} = require("./metasoImageApi.cjs");
 const { isGptImageAnimationRoute, getGptImageAnimationFields, normalizeAnimationSize } = require("./gptImageAnimationPolicy.cjs");
 const { MODEL_ID: MIDJOURNEY_MODEL_ID, DISCOUNT_ROUTE_ID, isMidjourneyImageRoute, normalizeMidjourneyImageRequest, normalizeMidjourneyImageTask } = require("./midjourneyImagePolicy.cjs");
 const {
@@ -259,6 +263,7 @@ const resolveImageRoute = async (routeId, { includeInactive = false, routeFamily
   }
 
   if ((isHiggsfieldImageModel(routeFamily) || routeFamily === MIDJOURNEY_MODEL_ID) && fallbackRoute.modelFamily !== routeFamily) return null;
+  if (routeFamily === METASO_IMAGE_MODEL && !isMetasoImageRoute(fallbackRoute)) return null;
 
   return getImageRouteById(fallbackRoute.id, {
     includeInactive,
@@ -302,7 +307,7 @@ const normalizeAuthorization = (value) => {
   return `Bearer ${cleaned.replace(/\s+/g, "")}`;
 };
 const allowsDirectUserApiKeyRoute = (route) => {
-  return !isHiggsfieldImageRoute(route) && !isMouxihubMidjourneyRoute(route) && route?.allowUserApiKeyWithoutLogin === true;
+  return !isHiggsfieldImageRoute(route) && !isMouxihubMidjourneyRoute(route) && !isMetasoImageRoute(route) && route?.allowUserApiKeyWithoutLogin === true;
 };
 const shouldUseUserProvidedApiKey = (route, fallbackAuthorization) =>
   allowsDirectUserApiKeyRoute(route) &&
@@ -350,8 +355,8 @@ const toPublicImageRoute = (route = {}) => ({
   line: String(route.line || "default").trim(),
   transport: String(route.transport || "openai-image").trim(),
   mode: String(route.mode || "async").trim(),
-  requiresDataUriReferences: isVisionaryImageRoute(route) || (isHiggsfieldImageRoute(route) && Boolean(route.editPath)),
-  ...(isHiggsfieldImageRoute(route) ? { editPath: route.editPath || "" } : {}),
+  requiresDataUriReferences: isVisionaryImageRoute(route) || isMetasoImageRoute(route) || (isHiggsfieldImageRoute(route) && Boolean(route.editPath)),
+  ...(isHiggsfieldImageRoute(route) || isMetasoImageRoute(route) ? { editPath: route.editPath || "" } : {}),
   allowUserApiKeyWithoutLogin: allowsDirectUserApiKeyRoute(route),
   pointCost: toPointNumber(route.pointCost || 0),
   sizeOverrides: toPublicImageRouteSizeOverrides(route.sizeOverrides),
@@ -384,6 +389,7 @@ const toPublicImageRouteCatalog = (catalog = {}) => ({
   routes: Array.isArray(catalog.routes) ? catalog.routes
     .filter(route => !isHiggsfieldImageRoute(route) || hasHiggsfieldImageKey())
     .filter(route => !isMouxihubMidjourneyRoute(route) || isMidjourneyRouteReady(route))
+    .filter(route => !isMetasoImageRoute(route) || isMetasoRouteReady(route))
     .map(toPublicImageRoute) : [],
 });
 const toPublicVideoRouteCatalog = (catalog = {}) => ({
@@ -2939,8 +2945,11 @@ app.get("/api/image-routes/catalog", async (_req, res) => {
 app.get("/api/image-models/catalog", async (_req, res) => {
   try {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-    const catalog = await getImageModelCatalog();
-    const models = catalog.models.filter(model => !isHiggsfieldImageModel(model.id) || hasHiggsfieldImageKey());
+    const [catalog, routes] = await Promise.all([getImageModelCatalog(), getImageRouteCatalog()]);
+    const showMetaso = routes.routes.some(route => isMetasoImageRoute(route) && isMetasoRouteReady(route));
+    const models = catalog.models
+      .filter(model => !isHiggsfieldImageModel(model.id) || hasHiggsfieldImageKey())
+      .filter(model => model.id !== METASO_IMAGE_MODEL || showMetaso);
     res.json({
       success: true,
       ...catalog,
@@ -5668,7 +5677,7 @@ const pollImageTaskAndSettle = async ({
   }
 
   const upstreamTaskId = decodedTask?.upstreamTaskId || normalizedTaskId;
-  if (isHiggsfieldImageRoute(route) || isMouxihubMidjourneyRoute(route)) {
+  if (isHiggsfieldImageRoute(route) || isMouxihubMidjourneyRoute(route) || isMetasoImageRoute(route)) {
     throw Object.assign(new Error("Image task not found"), { status: 404 });
   }
   const localJob = getLocalImageJob(upstreamTaskId);
@@ -6108,6 +6117,26 @@ const executeLegacyImageHandler = async (job, body, context) => {
   const handlers = { "/api/generate": legacyImageGenerateHandler, "/api/edit": legacyImageEditHandler, "/api/gemini/generate": legacyGeminiGenerateHandler, "/api/upscale": upscaleImageHandler };
   const req = makeWorkerRequest(body, context);
   if (isHiggsfieldImageModel(job.modelId)) return executeHiggsfieldImage(job, req, context);
+  if (job.modelId === METASO_IMAGE_MODEL) {
+    const route = await resolveImageRoute(job.routeId);
+    if (!isMetasoImageRoute(route) || !isMetasoRouteReady(route)) throw new Error("秘塔生图线路未启用或配置不完整");
+    const { payload, tier, aspectRatio } = buildMetasoImageInput(body);
+    const billingAccount = await requireBillingAccount(req);
+    const action = payload.images ? "edit" : "generate";
+    const points = getRoutePointCost(route, 1, { image_size: tier });
+    const charge = await reservePoints(billingAccount.accountId, points, {
+      action, routeId: route.id, mode: route.mode, model: route.upstreamModel, modelId: job.modelId,
+    });
+    await buildGenerationRecordPayload({
+      req, billingAccount, actionName: action, route, modelId: job.modelId, modelName: route.upstreamModel,
+      prompt: payload.prompt, quantity: 1, aspectRatio, outputSize: tier, uiMode: body.uiMode,
+      meta: { transport: route.transport, routeMode: route.mode, clientLiveTaskIds: normalizeClientLiveTaskIds(body.clientLiveTaskIds || body.clientLiveTaskId) },
+    });
+    const upstreamId = await submitMetasoImage(payload, job.taskId, context.signal);
+    const taskId = buildImageTaskToken(route.id, upstreamId);
+    await registerPendingTask(taskId, { routeId: route.id, accountId: billingAccount.accountId, chargeId: charge?.chargeId || null });
+    return { task_id: taskId, status: "queued" };
+  }
   if (job.routeId === MOUXIHUB_MIDJOURNEY_ROUTE_ID) {
     const route = await resolveImageRoute(job.routeId);
     if (!isMouxihubMidjourneyRoute(route) || !isMidjourneyRouteReady(route)) throw new Error("官转特价线路未启用或配置不完整");
@@ -6163,9 +6192,12 @@ const imageJobService = createImageJobService({
     getHealth: () => imageJobAssets.getHealth(),
   }, logger,
   extractResultUrls: extractResultUrlsFromPayload,
-  forceKeepAsset: job => isHiggsfieldImageModel(job.modelId) || job.routeId === MOUXIHUB_MIDJOURNEY_ROUTE_ID,
+  forceKeepAsset: job => isHiggsfieldImageModel(job.modelId) || job.modelId === METASO_IMAGE_MODEL || job.routeId === MOUXIHUB_MIDJOURNEY_ROUTE_ID,
   execute: executeLegacyImageHandler,
   poll: async (job, context) => {
+    if (job.modelId === METASO_IMAGE_MODEL) {
+      return pollMetasoImage(parseImageTaskToken(job.innerTaskId)?.upstreamTaskId, context.signal);
+    }
     if (isHiggsfieldImageModel(job.modelId)) {
       return pollHiggsfieldImage(parseImageTaskToken(job.innerTaskId)?.upstreamTaskId, { signal: context.signal });
     }
@@ -6222,6 +6254,21 @@ const validateImageJobRequest = async (req, endpoint, selection = null) => {
   const model = selection ? selection.model : await resolveRequestedImageModel(body);
   const route = selection ? selection.route : await resolveImageRoute(body.routeId, { routeFamily: model?.routeFamily });
   if (!route) throw Object.assign(new Error("图片线路不存在或已停用"), { status: 400 });
+  if (isMetasoImageRoute(route) || (model?.id || body.modelId) === METASO_IMAGE_MODEL) {
+    if (!isMetasoImageRoute(route) || route.modelFamily !== METASO_IMAGE_MODEL ||
+      model?.id !== METASO_IMAGE_MODEL || model.isActive === false || endpoint === "/api/gemini/generate") {
+      throw Object.assign(new Error("所选线路、接口与 MiniMax H3 图片模型不匹配"), { status: 400 });
+    }
+    if (!isMetasoRouteReady(route)) throw Object.assign(new Error("秘塔生图线路尚未配置密钥或积分价格"), { status: 503 });
+    const { payload, tier, aspectRatio } = buildMetasoImageInput(body);
+    if (endpoint === "/api/edit" && !payload.images) throw Object.assign(new Error("图片编辑需要参考图"), { status: 400 });
+    await requireBillingAccount(req);
+    Object.assign(body, {
+      modelId: METASO_IMAGE_MODEL, routeId: route.id, model: route.upstreamModel, prompt: payload.prompt,
+      image_size: tier, aspect_ratio: aspectRatio, n: 1, storageMode: "stable",
+    });
+    return user;
+  }
   if (isMouxihubMidjourneyRoute(route)) {
     if (route.modelFamily !== MIDJOURNEY_MODEL_ID || model?.isActive === false ||
       (body.modelId && body.modelId !== MIDJOURNEY_MODEL_ID) || (model && model.id !== MIDJOURNEY_MODEL_ID) ||
@@ -6282,7 +6329,8 @@ const imageRouteAdapter = (endpoint, legacy) => async (req, res) => {
     if (req.body.asyncTask !== true) {
       const model = await resolveRequestedImageModel(req.body);
       const route = await resolveImageRoute(req.body.routeId, { routeFamily: model?.routeFamily });
-      if (!isHiggsfieldImageRoute(route) && !isHiggsfieldImageModel(model?.id || req.body.modelId) && !isMouxihubMidjourneyRoute(route)) return legacy(req, res);
+      if (!isHiggsfieldImageRoute(route) && !isHiggsfieldImageModel(model?.id || req.body.modelId) && !isMouxihubMidjourneyRoute(route) &&
+        !isMetasoImageRoute(route) && (model?.id || req.body.modelId) !== METASO_IMAGE_MODEL) return legacy(req, res);
       selection = { model, route };
       req.body.clientRequestId ||= req.body.client_request_id || crypto.randomUUID();
     }

@@ -124,6 +124,23 @@ export function buildBatchImageRequest(input: BatchImageRequestInput): BatchImag
     };
   }
 
+  if (input.route.transport === 'metaso-image') {
+    if (input.references.length > 3) throw new Error('MiniMax H3 每次最多使用三张参考图');
+    return {
+      endpoint: input.mode === 'i2i' ? 'edit' : 'generate',
+      payload: {
+        model: modelNameForRequest(input),
+        modelId: input.modelId,
+        routeId: input.route.id,
+        prompt: input.prompt,
+        image_size: input.imageSize,
+        aspect_ratio: input.aspectRatio,
+        n: 1,
+        ...(input.mode === 'i2i' ? { images: input.references } : {}),
+      },
+    };
+  }
+
   if (input.route.transport === 'higgsfield-image') {
     const editing = input.mode === 'i2i';
     if (editing && !input.route.editPath) throw new Error('当前 Higgsfield 模型不支持参考图');

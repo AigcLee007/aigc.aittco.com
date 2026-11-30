@@ -263,7 +263,7 @@ export const editImage = async (
     options?: ImageRequestOptions
 ): Promise<string[]> => {
     const endpoint = `${cleanUrl(API_BASE_URL)}/generate`;
-    const rawBase64 = extractBase64(base64Image);
+    const image = options?.modelId === 'minimax-h3-image' ? base64Image : extractBase64(base64Image);
     const billingHeaders = await getAuthorizedBillingHeaders();
 
     const resJson = await submitImageRequest(endpoint, {
@@ -273,7 +273,7 @@ export const editImage = async (
             size: imageSize.toLowerCase(),
             aspect_ratio: aspectRatio,
             n,
-            image: rawBase64,
+            image,
             routeId: options?.routeId,
         }, { ...billingHeaders, ...buildAuthHeaders(apiKey), 'Content-Type': 'application/json' }, options?.clientLiveTaskIds);
     if (resJson.url || resJson.image_url) {

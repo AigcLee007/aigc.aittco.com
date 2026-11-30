@@ -3,6 +3,23 @@
   "defaultNanoBananaLine": "",
   "routes": [
     {
+      "id": "minimax-h3-image-metaso",
+      "label": "秘塔官方",
+      "modelFamily": "minimax-h3-image",
+      "line": "metaso",
+      "transport": "metaso-image",
+      "mode": "async",
+      "baseUrl": "https://metaso.cn",
+      "generatePath": "/api/minimax/v2/image_generation",
+      "editPath": "/api/minimax/v2/image_generation",
+      "taskPath": "/api/minimax/v2/query/image_generation/{taskId}",
+      "upstreamModel": "MiniMax-H3-Image",
+      "apiKeyEnv": "METASO_H3_IMAGE_API_KEY",
+      "pointCost": 3,
+      "sizeOverrides": { "1k": { "pointCost": 3 }, "2k": { "pointCost": 4 }, "4k": { "pointCost": 5 } },
+      "sortOrder": 0
+    },
+    {
       "id": "midjourney-v8.2-osodm-tehui",
       "label": "特惠线路",
       "description": "每组四张，每组 8 金币（每张 2 金币）",

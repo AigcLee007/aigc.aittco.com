@@ -830,7 +830,7 @@
       route?.sizeOverrides && typeof route.sizeOverrides === "object"
         ? Object.keys(route.sizeOverrides).map((size) => normalizeSizeKey(size)).filter(Boolean)
         : [];
-    if (!overrideKeys.length) return modelOptions;
+    if (!overrideKeys.length || route?.transport === "metaso-image") return modelOptions;
     const filtered = modelOptions.filter((size) => overrideKeys.includes(size));
     return filtered.length ? filtered : overrideKeys;
   };
@@ -1295,21 +1295,21 @@
     const pill = document.getElementById("ratioPill");
     if (!pill) return;
     const model = getCurrentModel();
-    const higgsfield = getCurrentRoute()?.transport === "higgsfield-image";
+    const useModelRatios = ["higgsfield-image", "metaso-image"].includes(getCurrentRoute()?.transport);
     const extraRatios = new Set((model?.extraAspectRatios || []).map((item) => String(item || "").trim()));
     const midjourney = /^midjourney-/i.test(String(model?.id || ''));
     const mjRatios = ['1:1', '3:2', '2:3', '4:3', '3:4', '5:4', '4:5', '16:9', '9:16', '21:9'];
     pill.querySelectorAll(".dropdown-item").forEach((option) => {
       const ratio = String(option.getAttribute("data-value") || "").trim();
       const visible = midjourney ? mjRatios.includes(ratio)
-        : !(higgsfield || option.classList.contains("gemini-only-ratio")) || extraRatios.has(ratio);
+        : !(useModelRatios || option.matches(".gemini-only-ratio, .metaso-only-ratio")) || extraRatios.has(ratio);
       option.style.display = visible ? "" : "none";
     });
 
     const currentRatio = String(pill.getAttribute("data-selected-value") || "16:9").trim();
     const currentOption = pill.querySelector(`.dropdown-item[data-value="${currentRatio}"]`);
     if (currentOption && currentOption.style.display === "none") {
-      const defaultOption = pill.querySelector(higgsfield ? '.dropdown-item[data-value="1:1"]' : '.dropdown-item[data-value="16:9"]');
+      const defaultOption = pill.querySelector(useModelRatios ? '.dropdown-item[data-value="1:1"]' : '.dropdown-item[data-value="16:9"]');
       if (defaultOption) {
         selectPill("ratioPill", defaultOption);
       }
@@ -3269,6 +3269,15 @@
       return;
     }
 
+    if (selectedRoute.transport === "metaso-image" && normalizedRefImages.length > 3) {
+      showSoftToast("MiniMax H3 每次最多使用三张参考图");
+      activeTasksCount = 0;
+      clearInterval(progressInterval);
+      if (bar) bar.style.display = "none";
+      releaseSubmitButton("");
+      return;
+    }
+
     if (selectedRoute.transport === "higgsfield-image") {
       const referenceLimit = selectedModel.id === "higgsfield-soul-2" ? 1 : 0;
       if (normalizedRefImages.length > referenceLimit) {
@@ -3403,7 +3412,9 @@
     if (normalizedRefImages.length > 0) {
       const isDoubaoModel = String(selectedModel?.sizeBehavior || "").startsWith("doubao");
       const isGrokModel = String(requestModel || "").startsWith("grok-");
-      if (isDoubaoModel) {
+      if (selectedRoute.transport === "metaso-image") {
+        payloadBase.images = normalizedRefImages;
+      } else if (isDoubaoModel) {
         payloadBase.image = rawBase64Images.slice();
       } else if (isGrokModel) {
         const grokRefMode =

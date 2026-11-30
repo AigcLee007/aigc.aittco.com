@@ -70,7 +70,7 @@ export const BatchWorkspace: React.FC<{
     model.isActive !== false && (!selected || controller.getBatchRoutes(selected.mode, model.id, false).length > 0),
   );
   const model = getImageModelById(selected?.settings.modelId);
-  const aspectRatios = getHiggsfieldImageOptions(model.id)?.aspectRatios || ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'];
+  const aspectRatios = (model.id === 'minimax-h3-image' ? model.extraAspectRatios : getHiggsfieldImageOptions(model.id)?.aspectRatios) || ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'];
   const routes = selected ? controller.getBatchRoutes(selected.mode, selected.settings.modelId, false) : [];
   const route = routes.find((item) => item.id === selected?.settings.routeId) || routes[0];
   const quantityUnit = route?.id === MOUXIHUB_MIDJOURNEY_ROUTE_ID ? '组' : '张';
@@ -128,12 +128,12 @@ export const BatchWorkspace: React.FC<{
   const changeModel = (modelId: string) => {
     if (!selected) return;
     const nextRoute = controller.getBatchRoutes(selected.mode, modelId, false)[0];
-    const providerOptions = getHiggsfieldImageOptions(modelId);
+    const providerRatios = modelId === 'minimax-h3-image' ? getImageModelById(modelId).extraAspectRatios : getHiggsfieldImageOptions(modelId)?.aspectRatios;
     patchSettings({
       modelId,
       routeId: nextRoute?.id || '',
       imageSize: controller.getBatchSizes(modelId, nextRoute)[0] || getImageModelSizeOptions(modelId)[0] || '1k',
-      ...(providerOptions && !providerOptions.aspectRatios.includes(selected.settings.aspectRatio) ? { aspectRatio: '1:1' } : {}),
+      ...(providerRatios && !providerRatios.includes(selected.settings.aspectRatio) ? { aspectRatio: '1:1' } : {}),
     });
   };
 

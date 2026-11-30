@@ -182,6 +182,7 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
   const selectedImageRoute = getSelectedImageRoute(imageModel, imageLine);
   const selectedImageModelConfig = getImageModelById(imageModel);
   const higgsfieldOptions = getHiggsfieldImageOptions(selectedImageModelConfig.id);
+  const isMetasoImage = selectedImageRoute.transport === 'metaso-image';
   const imageReferenceLimit = higgsfieldOptions?.maxReferences ?? getImageModelMaxReferenceImages(selectedImageModelConfig.id);
   const selectedVideoRoute = getSelectedVideoRoute(videoModel, videoLine);
   const selectedVideoModelConfig = getVideoModelById(videoModel);
@@ -795,6 +796,7 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
       effectiveRatio = customRatio;
     }
     if (higgsfieldOptions && !higgsfieldOptions.aspectRatios.includes(effectiveRatio)) effectiveRatio = '1:1';
+    if (isMetasoImage && !selectedImageModelConfig.extraAspectRatios?.includes(effectiveRatio)) effectiveRatio = '1:1';
 
     // Auto-append ratio argument to prompt for model compatibility (double safety)
     const LINE2_SUPPORTED_RATIOS = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
@@ -968,6 +970,11 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
       return;
     }
 
+    if (isMetasoImage && effectiveReferenceImages.length > imageReferenceLimit) {
+      setError('MiniMax H3 每次最多使用三张参考图');
+      return;
+    }
+
     if (effectiveImg2ImgMode && selectedNodes.length > 0) {
       for (const node of selectedNodes) {
         if (!node.src && !node.assetId) continue;
@@ -982,7 +989,7 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
               size: getEffectiveSize(),
               aspect_ratio: effectiveRatio,
               n: 1,
-              image: originalData.split(',')[1],
+              image: isMetasoImage ? originalData : originalData.split(',')[1],
               routeId: selectedImageRoute.id,
             };
            
@@ -1233,7 +1240,9 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
           }
         };
 
-	        if (isDoubao) {
+	        if (isMetasoImage) {
+            processSubmission({ images: refSrcs }, promptWithoutAr);
+          } else if (isDoubao) {
 	          // Doubao models support multi-image array natively
 	          const imageArray = refSrcs.map(src => src.includes(',') ? src.split(',')[1] : src);
 	          processSubmission({ image: imageArray });
