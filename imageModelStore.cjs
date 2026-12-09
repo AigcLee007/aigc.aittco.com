@@ -77,6 +77,14 @@ const parseJsonArray = (value) => {
     return normalizeStringArray(text);
   }
 };
+const appendSizeOption = (value, size) => {
+  const options = parseJsonArray(value);
+  const normalizedSize = trimToString(size).toLowerCase();
+  if (!normalizedSize || options.some((option) => option.toLowerCase() === normalizedSize)) {
+    return trimToString(value);
+  }
+  return JSON.stringify([...options, normalizedSize]);
+};
 
 const normalizeStaticModel = (model, index) => ({
   model_id: trimToString(model.id),
@@ -266,6 +274,20 @@ const ensureImageModelSchema = async () => {
               if (row) await insertImageModelRow(connection, row, nowDb, { ignoreConflict: true });
             },
           });
+        }
+        const [nanoBanana3Rows] = await connection.execute(
+          "SELECT size_options_json AS sizeOptions FROM image_models WHERE model_id = ? LIMIT 1",
+          ["gemini-nano-banana-3"],
+        );
+        if (nanoBanana3Rows?.[0]) {
+          const currentOptions = trimToString(nanoBanana3Rows[0].sizeOptions);
+          const migratedOptions = appendSizeOption(currentOptions, "8k");
+          if (migratedOptions !== currentOptions) {
+            await connection.execute(
+              "UPDATE image_models SET size_options_json = ?, updated_at = ? WHERE model_id = ?",
+              [migratedOptions, toDbDateTime(), "gemini-nano-banana-3"],
+            );
+          }
         }
       });
     })();
@@ -656,5 +678,6 @@ module.exports = {
   getImageModelById,
   getImageModelByRequestModel,
   getImageModelCatalog,
+  appendSizeOption,
   updateManagedImageModel,
 };

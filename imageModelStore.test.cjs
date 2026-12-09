@@ -1,6 +1,22 @@
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
+const { appendSizeOption } = require("./imageModelStore.cjs");
+
+describe("image model size option migrations", () => {
+  it("adds 8K once while preserving the existing Nano banana sizes", () => {
+    const migrated = appendSizeOption('["1k","2k","4k"]', "8k");
+
+    assert.deepEqual(JSON.parse(migrated), ["1k", "2k", "4k", "8k"]);
+    assert.equal(appendSizeOption(migrated, "8k"), migrated);
+  });
+
+  it("does not rewrite a row that already contains the requested option", () => {
+    const current = '["1k","8k"]';
+
+    assert.equal(appendSizeOption(current, "8k"), current);
+  });
+});
 
 describe("image model store schema seeding", () => {
   it("imports initial models once and migrates Seedream-5.5 once without overwriting managed rows", () => {
