@@ -23,6 +23,8 @@ Use the existing image model catalog and route size overrides. The new model has
 
 Add the new model and route to the development catalog in `config/imageModels.json` and `config/imageRoutes.json`. Add the matching route to `config/production-image-routes.json`, which supplies the production route catalog. Document the environment variable name in the existing environment examples without adding a credential value.
 
+Existing MySQL installations seed the image-model table only once. Register Nano banana 3 in the model store's per-model initialization migrations so an upgrade inserts the model only when that ID is missing. The route store already synchronizes missing static routes by route ID.
+
 Set the model's sort order so it appears immediately after the existing first model, and shift any colliding active model ordering as needed to make the second position deterministic.
 
 ## Billing and Request Mapping

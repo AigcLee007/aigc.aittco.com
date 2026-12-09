@@ -99,6 +99,26 @@
       "supportsCustomRatio": true,
       "isActive": true,
       "isDefaultModel": false,
+      "sortOrder": 2
+    },
+    {
+      "id": "gemini-nano-banana-3",
+      "label": "Nano banana 3",
+      "description": "Gemini Nano banana 3 image generation",
+      "modelFamily": "gemini-nano-banana-3",
+      "routeFamily": "gemini-nano-banana-3",
+      "requestModel": "gemini-nano-banana-3",
+      "selectorCost": 4.5,
+      "iconKind": "banana",
+      "panelLayout": "nano-banana",
+      "sizeBehavior": "passthrough",
+      "defaultSize": "2k",
+      "sizeOptions": ["1k", "2k", "4k"],
+      "extraAspectRatios": [],
+      "showSizeSelector": true,
+      "supportsCustomRatio": true,
+      "isActive": true,
+      "isDefaultModel": false,
       "sortOrder": 1
     },
     {
@@ -119,7 +139,7 @@
       "supportsCustomRatio": true,
       "isActive": true,
       "isDefaultModel": false,
-      "sortOrder": 2
+      "sortOrder": 3
     },
     {
       "id": "seedream-5-pro",

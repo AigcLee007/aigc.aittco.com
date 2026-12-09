@@ -22,5 +22,12 @@ describe("image model store schema seeding", () => {
         source.includes("insertImageModelRow(connection, row, nowDb, { ignoreConflict: true })"),
       "the migration must add only the new static model when it is absent",
     );
+    assert.ok(
+      source.includes('"minimax-h3-image", "gemini-nano-banana-3"') &&
+        source.includes("catalogName: `image-models-${modelId}`") &&
+        source.includes("WHERE model_id = '${modelId}'") &&
+        source.includes("getStaticModelDefaults(modelId)"),
+      "existing MySQL catalogs must receive Nano banana 3 through an ID-specific migration",
+    );
   });
 });

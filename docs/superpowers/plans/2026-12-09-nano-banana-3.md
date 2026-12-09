@@ -64,10 +64,14 @@ Expected: the new test fails because the Nano banana 3 model and route are absen
 - Modify: `config/imageModels.json`
 - Modify: `config/imageRoutes.json`
 - Modify: `config/production-image-routes.json`
+- Modify: `imageModelStore.cjs`
+- Modify: `docs/superpowers/specs/2026-12-09-nano-banana-3-design.md`
+- Modify: `scripts/replace-production-image-routes.cjs`
 - Modify: `.env.example`
 - Modify: `.env.bt.example`
 - Test: `productionImageRouteConfig.test.cjs`
 - Test: `src/config/imageModels.test.ts`
+- Test: `imageModelStore.test.cjs`
 
 - [ ] **Step 1: Add production route assertions**
 
@@ -102,6 +106,8 @@ test("Nano banana 3 uses the OneAPI route with size-specific models and costs", 
 Run: `node --test productionImageRouteConfig.test.cjs`
 
 Expected: the updated count or route assertions fail because the production and runtime routes are absent.
+
+Also extend `imageModelStore.test.cjs` to assert that `gemini-nano-banana-3` is added to the existing MySQL catalog through the model store's ID-specific `initializeCatalogOnce` migration. Run `npx vitest --run imageModelStore.test.cjs` and confirm it fails because the migration marker is absent.
 
 - [ ] **Step 3: Add the Nano banana 3 model entry**
 
@@ -162,6 +168,10 @@ Add this identical route object to `config/imageRoutes.json` and `config/product
 }
 ```
 
+Update `REQUIRED_ROUTE_COUNT` in `scripts/replace-production-image-routes.cjs` from `35` to `36` because the production catalog validation deliberately enforces its exact route inventory size.
+
+Add `gemini-nano-banana-3` to the ID-specific model migrations in `imageModelStore.cjs`. This inserts only the missing model into existing MySQL installations and leaves administrator-managed models untouched.
+
 - [ ] **Step 5: Add the environment variable placeholder**
 
 Add `Nanobanana3_redseek` with a placeholder value to both `.env.example` and `.env.bt.example`. Do not add an actual credential.
@@ -184,6 +194,8 @@ Expected: both commands exit with code 0.
 Run: `node --test imageRouteResolution.test.cjs productionImageRouteConfig.test.cjs`
 
 Run: `npx vitest --run src/config/imageModels.test.ts src/config/imageModels.catalog.test.ts`
+
+Run: `npx vitest --run imageModelStore.test.cjs`
 
 Expected: both commands exit with code 0.
 

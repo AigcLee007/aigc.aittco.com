@@ -224,3 +224,33 @@ describe('Nano Banana 2-Lite catalog', () => {
     );
   });
 });
+
+describe('Nano banana 3 catalog', () => {
+  it('places Nano banana 3 second and maps each size to its upstream model and point cost', () => {
+    const model = getImageModelById('gemini-nano-banana-3');
+    const route = getImageRoutesByModelFamily('gemini-nano-banana-3')[0];
+
+    expect(getImageModelOptions()[1].id).toBe('gemini-nano-banana-3');
+    expect(model.label).toBe('Nano banana 3');
+    expect(getImageModelSizeOptions(model.id)).toEqual(['1k', '2k', '4k']);
+    expect(route).toMatchObject({
+      id: 'gemini-nano-banana-3-default',
+      label: '默认线路',
+      line: '默认线路',
+      modelFamily: 'gemini-nano-banana-3',
+      baseUrl: 'https://oneapi.redseek.edu.kg',
+      apiKeyEnv: 'Nanobanana3_redseek',
+      transport: 'openai-image',
+      mode: 'async',
+    });
+
+    for (const [size, upstreamModel, points] of [
+      ['1k', 'gemini-nano-banana-3', 4],
+      ['2k', 'gemini-nano-banana-3-2k', 4.5],
+      ['4k', 'gemini-nano-banana-3-4k', 5],
+    ] as const) {
+      expect(getImageModelNameForRoute({ imageModel: model.id, imageLine: '默认线路', imageSize: size })).toBe(upstreamModel);
+      expect(getImageRoutePointCost(route, size)).toBe(points);
+    }
+  });
+});

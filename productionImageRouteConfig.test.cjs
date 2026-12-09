@@ -6,15 +6,37 @@ const catalog = require("./config/production-image-routes.json");
 const runtimeCatalog = require("./config/imageRoutes.json");
 const { getRequiredApiKeyEnvNames, validateRouteConfig } = require("./scripts/replace-production-image-routes.cjs");
 
-test("production config contains 35 unique routes and one default per family", () => {
+test("production config contains 36 unique routes and one default per family", () => {
   validateRouteConfig(catalog);
-  assert.equal(catalog.routes.length, 35);
-  assert.equal(new Set(catalog.routes.map((route) => route.modelFamily)).size, 8);
+  assert.equal(catalog.routes.length, 36);
+  assert.equal(new Set(catalog.routes.map((route) => route.modelFamily)).size, 9);
   assert.deepEqual(
     [...new Set(catalog.routes.map((route) => route.modelFamily))].sort(),
-    ["gemini-nano-banana-2.1", "gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.6-sunburst", "midjourney-v8.2-tehui", "nano-banana-pro", "seedream-5-pro", "seedream-5.5"],
+    ["gemini-nano-banana-2.1", "gemini-nano-banana-3", "gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.6-sunburst", "midjourney-v8.2-tehui", "nano-banana-pro", "seedream-5-pro", "seedream-5.5"],
   );
   assert.ok(catalog.routes.every((route) => !Object.hasOwn(route, "apiKey")));
+});
+
+test("Nano banana 3 uses the OneAPI route with size-specific models and costs", () => {
+  const routes = [
+    catalog.routes.find((route) => route.id === "gemini-nano-banana-3-default"),
+    runtimeCatalog.routes.find((route) => route.id === "gemini-nano-banana-3-default"),
+  ];
+
+  for (const route of routes) {
+    assert.ok(route);
+    assert.equal(route.label, "默认线路");
+    assert.equal(route.line, "默认线路");
+    assert.equal(route.modelFamily, "gemini-nano-banana-3");
+    assert.equal(route.baseUrl, "https://oneapi.redseek.edu.kg");
+    assert.equal(route.apiKeyEnv, "Nanobanana3_redseek");
+    assert.equal(route.isDefaultRoute, true);
+    assert.deepEqual(route.sizeOverrides, {
+      "1k": { upstreamModel: "gemini-nano-banana-3", pointCost: 4 },
+      "2k": { upstreamModel: "gemini-nano-banana-3-2k", pointCost: 4.5 },
+      "4k": { upstreamModel: "gemini-nano-banana-3-4k", pointCost: 5 },
+    });
+  }
 });
 
 test("Mouxihub and RollDek size-specific model and price variants are retained", () => {
