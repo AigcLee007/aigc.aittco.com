@@ -16,6 +16,7 @@ test('image routes durably acknowledge before provider work and settle without a
   let upstreamCalls=0,pollCalls=0;let finish;let providerResult={data:[{url:'https://images.example/a.png'}]};let delayed=true;
   let forceProviderFailure=false;
   let nativePhases=false,releaseProgress,releaseNative;
+  const geminiNativeRequests=[];
   let visionaryPollCalls=0,visionaryRequestBodies=[],visionaryEditRequestPaths=[],visionaryEditContentTypes=[],visionaryEditBodies=[],visionarySubmissionCount=0;
   const polledPaths=[],visionaryPolledPaths=[];
   const upstream=http.createServer(async(req,res)=>{
@@ -33,6 +34,7 @@ test('image routes durably acknowledge before provider work and settle without a
       return res.end(JSON.stringify({status:'succeeded',results:['https://images.example/native.png']}));
     }
     upstreamCalls++;const chunks=[];for await(const chunk of req)chunks.push(chunk);
+    if(req.url.startsWith('/v1beta/models/'))geminiNativeRequests.push({url:req.url,body:JSON.parse(Buffer.concat(chunks).toString())});
     if(req.url.includes('/images/edits')){
       visionaryEditRequestPaths.push(req.url);visionaryEditContentTypes.push(req.headers['content-type']);visionaryEditBodies.push(Buffer.concat(chunks).toString('latin1'));
       res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(providerResult));
@@ -53,7 +55,8 @@ test('image routes durably acknowledge before provider work and settle without a
   const disabledRoute={...route,id:'disabled-route',isActive:false};
   const visionaryRoute={...route,id:'nano-banana-pro-backup',baseUrl:`http://127.0.0.1:${upstream.address()?.port||0}`,generatePath:'/v1/images/generations',editPath:'',taskPath:'/v1/tasks/{taskId}',upstreamModel:'nano-banana-pro',pointCost:5};
   const visionarySeedreamRoute={...visionaryRoute,id:'nano-banana-pro-line4',modelFamily:'seedream-5-pro',upstreamModel:'seedream-5.0-pro',pointCost:0};
-  const testRoutes=[route,geminiKeyRoute,nativeRoute,editWithoutPath,disabledRoute,visionaryRoute,visionarySeedreamRoute];
+  const nanoBanana3Route={...route,id:'gemini-nano-banana-3-default',label:'默认线路',modelFamily:'gemini-nano-banana-3',transport:'gemini-native',mode:'async',generatePath:'/v1beta/models/{model}:generateContent',upstreamModel:'gemini-nano-banana-3',sizeOverrides:{'1k':{upstreamModel:'gemini-nano-banana-3',pointCost:4},'2k':{upstreamModel:'gemini-nano-banana-3-2k',pointCost:4.5},'4k':{upstreamModel:'gemini-nano-banana-3-4k',pointCost:5}},pointCost:4};
+  const testRoutes=[route,geminiKeyRoute,nativeRoute,editWithoutPath,disabledRoute,visionaryRoute,visionarySeedreamRoute,nanoBanana3Route];
   routeModule.getImageRouteById=async id=>testRoutes.find(item=>item.id===id)||null;routeModule.getImageRouteCatalog=async()=>({defaultRouteId:route.id,routes:[route,nativeRoute]});
   // Records are isolated from the checkout by replacing only the persistence boundary.
   const recordModule=require('./generationRecordStore.cjs');const records=new Map();
@@ -182,6 +185,13 @@ test('image routes durably acknowledge before provider work and settle without a
   assert.match((await store.get(nativeAck.task_id)).innerTaskId,/^[A-Za-z0-9_-]+$/);
   const pending=await billing.listPendingTasks({limit:100});assert.equal(pending.length,0,'outer jobs are not handed to legacy billing maintenance');
   assert.equal((await billing.getAccountSummary(account.accountId)).points,7);
+  providerResult={candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:'AAAA'}}]}}]};
+  const nanoResponse=await request('/api/generate',{method:'POST',body:JSON.stringify({...body,routeId:nanoBanana3Route.id,modelId:'gemini-nano-banana-3',image_size:'4k',aspect_ratio:'16:9',clientRequestId:'nano-banana-3-native-4k'})});assert.equal(nanoResponse.status,202);
+  const nanoAck=await nanoResponse.json();assert.equal((await pollUntilDone(nanoAck.task_id)).status,'succeeded');
+  assert.equal(geminiNativeRequests.at(-1).url,'/v1beta/models/gemini-nano-banana-3-4k:generateContent');
+  assert.deepEqual(geminiNativeRequests.at(-1).body.contents,[{role:'user',parts:[{text:'a tree'}]}]);
+  assert.deepEqual(geminiNativeRequests.at(-1).body.generationConfig.imageConfig,{aspectRatio:'16:9',imageSize:'4K'});
+  assert.equal((await billing.getAccountSummary(account.accountId)).points,2,'the native 4K call charges five points');
   const other=await auth.registerWithPassword({email:'other-async-owner@example.com',password:'other-pass-123'});
   const otherSession=await auth.loginWithPassword({email:other.user.email,password:'other-pass-123'});
   const forbidden=await fetch(`http://127.0.0.1:${server.address().port}/api/task/${ack.task_id}`,{headers:{'x-auth-session':otherSession.sessionToken}});assert.equal(forbidden.status,404);
@@ -189,7 +199,7 @@ test('image routes durably acknowledge before provider work and settle without a
   const broken=await request('/api/generate',{method:'POST',body:JSON.stringify({...body,clientRequestId:'ambiguous-close'})});assert.equal(broken.status,202);
   assert.equal((await pollUntilDone((await broken.json()).task_id)).status,'failed');
   assert.equal(upstreamCalls,callsBeforeFailure+1,'ambiguous socket closure never retries generation');
-  assert.equal((await billing.getAccountSummary(account.accountId)).points,7);
+  assert.equal((await billing.getAccountSummary(account.accountId)).points,2);
   forceProviderFailure=false;providerResult={candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:'AAAA'}}]}}]};
   const contentOnly={...body,prompt:undefined,routeId:geminiKeyRoute.id,clientRequestId:'content-only',contents:[{parts:[{text:'from native contents'}]}]};
   const contentResponse=await request('/api/gemini/generate',{method:'POST',body:JSON.stringify(contentOnly)});assert.equal(contentResponse.status,202);

@@ -29,7 +29,9 @@ test("Nano banana 3 uses the OneAPI route with size-specific models and costs", 
     assert.equal(route.line, "默认线路");
     assert.equal(route.modelFamily, "gemini-nano-banana-3");
     assert.equal(route.baseUrl, "https://oneapi.redseek.edu.kg");
+    assert.equal(route.generatePath, "/v1beta/models/{model}:generateContent");
     assert.equal(route.apiKeyEnv, "Nanobanana3_redseek");
+    assert.equal(route.transport, "gemini-native");
     assert.equal(route.isDefaultRoute, true);
     assert.deepEqual(route.sizeOverrides, {
       "1k": { upstreamModel: "gemini-nano-banana-3", pointCost: 4 },

@@ -239,8 +239,9 @@ describe('Nano banana 3 catalog', () => {
       line: '默认线路',
       modelFamily: 'gemini-nano-banana-3',
       baseUrl: 'https://oneapi.redseek.edu.kg',
+      generatePath: '/v1beta/models/{model}:generateContent',
       apiKeyEnv: 'Nanobanana3_redseek',
-      transport: 'openai-image',
+      transport: 'gemini-native',
       mode: 'async',
     });
 
