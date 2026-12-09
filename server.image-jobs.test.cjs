@@ -204,6 +204,14 @@ test('image routes durably acknowledge before provider work and settle without a
   const contentOnly={...body,prompt:undefined,routeId:geminiKeyRoute.id,clientRequestId:'content-only',contents:[{parts:[{text:'from native contents'}]}]};
   const contentResponse=await request('/api/gemini/generate',{method:'POST',body:JSON.stringify(contentOnly)});assert.equal(contentResponse.status,202);
   assert.equal((await pollUntilDone((await contentResponse.json()).task_id)).status,'succeeded');
+  const geminiImageUrl='https://images.example/nano-banana-3.png';
+  await billing.rechargeAccount(account.accountId, 5);
+  providerResult={candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:geminiImageUrl}}]}}]};
+  const urlResponse=await request('/api/generate',{method:'POST',body:JSON.stringify({...body,routeId:nanoBanana3Route.id,modelId:'gemini-nano-banana-3',image_size:'4k',clientRequestId:'nano-banana-3-native-url'})});
+  assert.equal(urlResponse.status,202);
+  const urlDone=await pollUntilDone((await urlResponse.json()).task_id);
+  assert.equal(urlDone.status,'succeeded');
+  assert.deepEqual(urlDone.images,[geminiImageUrl],'Gemini image URLs remain URLs instead of being wrapped as base64');
   const buffer=await require('sharp')({create:{width:4,height:3,channels:3,background:'#123456'}}).png().toBuffer();
   const saved=await realAssets.prepare({resultUrls:[`data:image/png;base64,${buffer.toString('base64')}`],context:{userId:reg.user.userId,taskId:ack.task_id}});
   await realAssets.drain();

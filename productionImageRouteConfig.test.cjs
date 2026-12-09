@@ -91,6 +91,7 @@ test("production Docker image copies the route resolver required by server.cjs",
   const dockerfile = fs.readFileSync(path.join(__dirname, "Dockerfile"), "utf8");
   assert.match(dockerfile, /^COPY imageRouteResolution\.cjs \.\/$/m);
   assert.match(dockerfile, /^COPY visionaryImageApi\.cjs \.\/$/m);
+  assert.match(dockerfile, /^COPY geminiNativeResponse\.cjs \.\/$/m);
 });
 
 test("Gemini route templates retain literal model placeholders", () => {

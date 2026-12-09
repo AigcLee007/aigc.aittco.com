@@ -56,6 +56,10 @@ const {
 } = require("./mouxihubMidjourneyApi.cjs");
 const { activateMidjourney } = require("./scripts/activate-midjourney-v82-tehui.cjs");
 const { parseGeminiPromptOptions, parseGeminiReversePrompt } = require("./promptToolResponse.cjs");
+const {
+  parseGeminiNativeResponse,
+  summarizeGeminiNativeResponse,
+} = require("./geminiNativeResponse.cjs");
 
 const localEnvPath = path.join(__dirname, ".env");
 if (typeof process.loadEnvFile === "function" && fs.existsSync(localEnvPath)) {
@@ -2193,32 +2197,16 @@ const executeGeminiNativeGenerate = async ({
     throw error;
   }
 
-  const candidates = response.data?.candidates;
-  if (!candidates || candidates.length === 0) {
-    throw new Error("Gemini native response is empty");
-  }
-
-  const resultImages = [];
-  let resultText = "";
-
-  for (const candidate of candidates) {
-    if (!candidate.content?.parts) continue;
-    for (const part of candidate.content.parts) {
-      if (part.inlineData?.data) {
-        const mimeType = part.inlineData.mimeType || "image/png";
-        resultImages.push(`data:${mimeType};base64,${part.inlineData.data}`);
-      } else if (part.inline_data?.data) {
-        const mimeType = part.inline_data.mime_type || "image/png";
-        resultImages.push(`data:${mimeType};base64,${part.inline_data.data}`);
-      } else if (part.text) {
-        resultText += part.text;
-      }
-    }
-  }
+  const { images: resultImages, text: resultText } = parseGeminiNativeResponse(response.data);
 
   if (resultImages.length === 0) {
-    const error = new Error("Gemini native response did not include images");
+    const error = new Error(
+      response.data?.candidates?.length
+        ? "Gemini native response did not include images"
+        : "Gemini native response is empty",
+    );
     error.resultText = resultText;
+    error.geminiNativeResponseSummary = summarizeGeminiNativeResponse(response.data);
     throw error;
   }
 
@@ -3748,6 +3736,7 @@ const legacyImageGenerateHandler = async (req, res) => {
                 upstream_status: error.response?.status || null,
                 upstream_error: error.response?.data || null,
                 upstream_context: error.geminiNative || null,
+                upstream_response_shape: error.geminiNativeResponseSummary || null,
                 results: [],
               },
             });
@@ -3770,6 +3759,7 @@ const legacyImageGenerateHandler = async (req, res) => {
                 upstreamStatus: error.response?.status || null,
                 upstreamError: error.response?.data || null,
                 upstreamContext: error.geminiNative || null,
+                upstreamResponseShape: error.geminiNativeResponseSummary || null,
               },
             });
             logger.error({
@@ -3779,6 +3769,7 @@ const legacyImageGenerateHandler = async (req, res) => {
               stack: error.stack,
               status: error.response?.status,
               context: error.geminiNative,
+              responseShape: error.geminiNativeResponseSummary,
               response: error.response?.data,
             });
           }
@@ -6048,6 +6039,12 @@ const legacyGeminiGenerateHandler = async (req, res) => {
       errorMessage: normalizedError.error,
     });
     console.error("[Gemini Generate] Error:", normalizedError.error);
+    if (error.geminiNativeResponseSummary) {
+      console.error(
+        "[Gemini Generate] Upstream response shape:",
+        JSON.stringify(error.geminiNativeResponseSummary),
+      );
+    }
     if (error.cause) {
       console.error("[Gemini Generate] Error Cause:", {
         message: error.cause.message,
@@ -6067,6 +6064,7 @@ const legacyGeminiGenerateHandler = async (req, res) => {
       message: normalizedError.error,
       status: error.response?.status,
       response: error.response?.data,
+      responseShape: error.geminiNativeResponseSummary,
     });
     respondWithUserFacingGenerationError(res, error, 500);
   }

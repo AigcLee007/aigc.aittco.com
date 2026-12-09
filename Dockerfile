@@ -45,6 +45,7 @@ COPY visionaryImageApi.cjs ./
 COPY higgsfieldImageApi.cjs ./
 COPY metasoImageApi.cjs ./
 COPY imageRouteResolution.cjs ./
+COPY geminiNativeResponse.cjs ./
 COPY db.cjs ./
 COPY imageRouteStore.cjs ./
 COPY imageCatalogInitialization.cjs ./
