@@ -25,6 +25,24 @@
       "isDefaultRoute": true
     },
     {
+      "id": "gemini-nano-banana-3-wukong-8k",
+      "label": "8K线路",
+      "description": "",
+      "modelFamily": "gemini-nano-banana-3",
+      "line": "8K线路",
+      "transport": "gemini-native",
+      "mode": "async",
+      "baseUrl": "https://wukong.support",
+      "generatePath": "/v1beta/models/{model}:generateContent",
+      "upstreamModel": "gemini-nano-banana-3",
+      "apiKeyEnv": "Nanobanana3_wukong",
+      "pointCost": 8,
+      "sizeOverrides": {
+        "8k": { "upstreamModel": "gemini-nano-banana-3", "pointCost": 8 }
+      },
+      "sortOrder": 1
+    },
+    {
       "id": "midjourney-v8.2-osodm-tehui",
       "label": "特惠线路",
       "description": "每组四张，每组 8 金币（每张 2 金币）",

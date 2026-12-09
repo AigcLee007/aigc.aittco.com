@@ -168,6 +168,21 @@ describe("Nano banana 3 managed catalog upgrade", () => {
 });
 
 describe("image route store schema seeding", () => {
+  it("preserves the Wukong 8K-only override in managed route reads", async () => {
+    const { loadStore } = createManagedCatalogHarness();
+    const route = await loadStore().getImageRouteById("gemini-nano-banana-3-wukong-8k");
+
+    expect(route).toMatchObject({
+      transport: "gemini-native",
+      modelFamily: "gemini-nano-banana-3",
+      pointCost: 8,
+      sizeOverrides: {
+        "8k": { upstreamModel: "gemini-nano-banana-3", pointCost: 8 },
+      },
+    });
+    expect(Object.keys(route.sizeOverrides)).toEqual(["8k"]);
+  });
+
   it("adds only static routes missing from the managed catalog", () => {
     const source = fs.readFileSync(path.join(__dirname, "imageRouteStore.cjs"), "utf8");
 

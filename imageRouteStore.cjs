@@ -73,7 +73,7 @@ const stringifySupportedQualities = (value) =>
 const trimTrailingSlash = (value = "") => trimToString(value).replace(/\/+$/, "");
 const normalizeSizeKey = (value = "") => {
   const normalized = trimToString(value).toLowerCase();
-  return ["1k", "2k", "4k", "720p", "1080p"].includes(normalized) ? normalized : "";
+  return ["1k", "2k", "4k", "8k", "720p", "1080p"].includes(normalized) ? normalized : "";
 };
 const normalizeSizeOverrides = (value) => {
   let source = value;

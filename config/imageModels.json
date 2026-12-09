@@ -113,7 +113,7 @@
       "panelLayout": "nano-banana",
       "sizeBehavior": "passthrough",
       "defaultSize": "2k",
-      "sizeOptions": ["1k", "2k", "4k"],
+      "sizeOptions": ["1k", "2k", "4k", "8k"],
       "extraAspectRatios": [],
       "showSizeSelector": true,
       "supportsCustomRatio": true,

@@ -73,6 +73,26 @@ describe('batch image request construction', () => {
     });
   });
 
+  it('sends Nano banana 3 Wukong requests with the native 8K size and route model', () => {
+    const request = buildBatchImageRequest(input({
+      modelId: 'gemini-nano-banana-3',
+      modelName: undefined,
+      imageSize: '8k',
+      route: {
+        ...route('gemini-native', 'gemini-nano-banana-3-wukong-8k'),
+        modelFamily: 'gemini-nano-banana-3',
+        line: '8K线路',
+        upstreamModel: 'fallback-model',
+        sizeOverrides: { '8k': { upstreamModel: 'gemini-nano-banana-3', pointCost: 8 } },
+      },
+    }));
+
+    expect(request.endpoint).toBe('gemini');
+    expect(request.payload.model).toBe('gemini-nano-banana-3');
+    expect(request.payload.image_size).toBe('8K');
+    expect(request.payload.generationConfig.imageConfig.imageSize).toBe('8K');
+  });
+
   it('uses the GPT edit payload with all joint references', () => {
     const request = buildBatchImageRequest(input({
       mode: 'i2i',

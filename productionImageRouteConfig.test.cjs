@@ -6,9 +6,9 @@ const catalog = require("./config/production-image-routes.json");
 const runtimeCatalog = require("./config/imageRoutes.json");
 const { getRequiredApiKeyEnvNames, validateRouteConfig } = require("./scripts/replace-production-image-routes.cjs");
 
-test("production config contains 36 unique routes and one default per family", () => {
+test("production config contains 37 unique routes and one default per family", () => {
   validateRouteConfig(catalog);
-  assert.equal(catalog.routes.length, 36);
+  assert.equal(catalog.routes.length, 37);
   assert.equal(new Set(catalog.routes.map((route) => route.modelFamily)).size, 9);
   assert.deepEqual(
     [...new Set(catalog.routes.map((route) => route.modelFamily))].sort(),
@@ -37,6 +37,29 @@ test("Nano banana 3 uses the OneAPI route with size-specific models and costs", 
       "1k": { upstreamModel: "gemini-nano-banana-3", pointCost: 4 },
       "2k": { upstreamModel: "gemini-nano-banana-3-2k", pointCost: 4.5 },
       "4k": { upstreamModel: "gemini-nano-banana-3-4k", pointCost: 5 },
+    });
+  }
+});
+
+test("Nano banana 3 Wukong route is restricted to 8K at 8 points", () => {
+  const routeId = "gemini-nano-banana-3-wukong-8k";
+  const routes = [
+    catalog.routes.find((route) => route.id === routeId),
+    runtimeCatalog.routes.find((route) => route.id === routeId),
+  ];
+
+  for (const route of routes) {
+    assert.ok(route);
+    assert.equal(route.label, "8K线路");
+    assert.equal(route.line, "8K线路");
+    assert.equal(route.modelFamily, "gemini-nano-banana-3");
+    assert.equal(route.baseUrl, "https://wukong.support");
+    assert.equal(route.generatePath, "/v1beta/models/{model}:generateContent");
+    assert.equal(route.apiKeyEnv, "Nanobanana3_wukong");
+    assert.equal(route.transport, "gemini-native");
+    assert.equal(route.upstreamModel, "gemini-nano-banana-3");
+    assert.deepEqual(route.sizeOverrides, {
+      "8k": { upstreamModel: "gemini-nano-banana-3", pointCost: 8 },
     });
   }
 });

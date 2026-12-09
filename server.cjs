@@ -409,7 +409,7 @@ const getRouteAuthorization = (
   if (preferUserProvided && normalizedFallback) return normalizedFallback;
 
   const normalizedSize = String(imageSize || "").trim().toLowerCase();
-  const sizeKey = ["1k", "2k", "4k"].includes(normalizedSize) ? normalizedSize : "";
+  const sizeKey = ["1k", "2k", "4k", "8k"].includes(normalizedSize) ? normalizedSize : "";
   const sizeApiKeyEnv = sizeKey ? String(route?.sizeOverrides?.[sizeKey]?.apiKeyEnv || "").trim() : "";
   if (sizeApiKeyEnv) {
     const sizeConfigured = normalizeAuthorization(process.env[sizeApiKeyEnv]);
@@ -452,7 +452,7 @@ const withVisionaryCompatibilityPrefix = (template = "") => {
 const buildImageTaskToken = (routeId, upstreamTaskId, imageSize = "") => {
   const normalizedSize = String(imageSize || "").trim().toLowerCase();
   const task = { routeId, upstreamTaskId };
-  if (["1k", "2k", "4k"].includes(normalizedSize)) task.imageSize = normalizedSize;
+  if (["1k", "2k", "4k", "8k"].includes(normalizedSize)) task.imageSize = normalizedSize;
   return Buffer.from(JSON.stringify(task), "utf8").toString("base64url");
 };
 const buildVideoTaskToken = (routeId, upstreamTaskId) =>
@@ -543,7 +543,7 @@ const createGeminiDataItems = (images = []) =>
   });
 const normalizeRouteSizeKey = (value = "") => {
   const normalized = String(value || "").trim().toLowerCase();
-  return ["1k", "2k", "4k", "720p", "1080p"].includes(normalized) ? normalized : "";
+  return ["1k", "2k", "4k", "8k", "720p", "1080p"].includes(normalized) ? normalized : "";
 };
 const getRequestedRouteSizeKey = (requestBody = {}) => {
   const rawSize =

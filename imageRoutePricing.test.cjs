@@ -31,3 +31,10 @@ test("counts a single edit input without charging the mask and preserves legacy 
 
   assert.equal(getRoutePointCost({ pointCost: 2.5 }, 3, { images: [inputImage] }), 7.5);
 });
+
+test("applies 8K-specific price and input-image rate", () => {
+  assert.equal(getRoutePointCost({
+    pointCost: 0,
+    sizeOverrides: { "8k": { pointCost: 8, inputImagePointCost: 1 } },
+  }, 1, { image_size: "8K", image: "data:image/png;base64,AAAA" }), 9);
+});

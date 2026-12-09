@@ -12,6 +12,7 @@ import {
   getImageRoutesByModelFamily,
   getImageRouteEstimatedPointCost,
   getImageRoutePointCost,
+  getImageRouteSizeOptions,
   getImageRouteSupportedQualities,
 } from './imageRoutes';
 
@@ -232,7 +233,7 @@ describe('Nano banana 3 catalog', () => {
 
     expect(getImageModelOptions()[1].id).toBe('gemini-nano-banana-3');
     expect(model.label).toBe('Nano banana 3');
-    expect(getImageModelSizeOptions(model.id)).toEqual(['1k', '2k', '4k']);
+    expect(getImageModelSizeOptions(model.id)).toEqual(['1k', '2k', '4k', '8k']);
     expect(route).toMatchObject({
       id: 'gemini-nano-banana-3-default',
       label: '默认线路',
@@ -253,5 +254,24 @@ describe('Nano banana 3 catalog', () => {
       expect(getImageModelNameForRoute({ imageModel: model.id, imageLine: '默认线路', imageSize: size })).toBe(upstreamModel);
       expect(getImageRoutePointCost(route, size)).toBe(points);
     }
+  });
+
+  it('limits the Wukong Nano banana 3 route to 8K while leaving Redseek at 1K-4K', () => {
+    const routes = getImageRoutesByModelFamily('gemini-nano-banana-3');
+    const redseek = routes.find((route) => route.id === 'gemini-nano-banana-3-default');
+    const wukong = routes.find((route) => route.id === 'gemini-nano-banana-3-wukong-8k');
+
+    expect(redseek).toBeDefined();
+    expect(wukong).toBeDefined();
+    expect(getImageRouteSizeOptions(redseek, getImageModelSizeOptions('gemini-nano-banana-3')))
+      .toEqual(['1k', '2k', '4k']);
+    expect(getImageRouteSizeOptions(wukong, getImageModelSizeOptions('gemini-nano-banana-3')))
+      .toEqual(['8k']);
+    expect(getImageRoutePointCost(wukong, '8k')).toBe(8);
+    expect(getImageModelNameForRoute({
+      imageModel: 'gemini-nano-banana-3',
+      imageLine: '8K线路',
+      imageSize: '8k',
+    })).toBe('gemini-nano-banana-3');
   });
 });

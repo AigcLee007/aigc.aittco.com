@@ -56,7 +56,8 @@ test('image routes durably acknowledge before provider work and settle without a
   const visionaryRoute={...route,id:'nano-banana-pro-backup',baseUrl:`http://127.0.0.1:${upstream.address()?.port||0}`,generatePath:'/v1/images/generations',editPath:'',taskPath:'/v1/tasks/{taskId}',upstreamModel:'nano-banana-pro',pointCost:5};
   const visionarySeedreamRoute={...visionaryRoute,id:'nano-banana-pro-line4',modelFamily:'seedream-5-pro',upstreamModel:'seedream-5.0-pro',pointCost:0};
   const nanoBanana3Route={...route,id:'gemini-nano-banana-3-default',label:'默认线路',modelFamily:'gemini-nano-banana-3',transport:'gemini-native',mode:'async',generatePath:'/v1beta/models/{model}:generateContent',upstreamModel:'gemini-nano-banana-3',sizeOverrides:{'1k':{upstreamModel:'gemini-nano-banana-3',pointCost:4},'2k':{upstreamModel:'gemini-nano-banana-3-2k',pointCost:4.5},'4k':{upstreamModel:'gemini-nano-banana-3-4k',pointCost:5}},pointCost:4};
-  const testRoutes=[route,geminiKeyRoute,nativeRoute,editWithoutPath,disabledRoute,visionaryRoute,visionarySeedreamRoute,nanoBanana3Route];
+  const nanoBanana3WukongRoute={...nanoBanana3Route,id:'gemini-nano-banana-3-wukong-8k',label:'8K线路',line:'8K线路',baseUrl:`http://127.0.0.1:${upstream.address()?.port||0}`,apiKeyEnv:'TEST_NANOBANANA3_WUKONG',upstreamModel:'fallback-model',pointCost:0,sizeOverrides:{'8k':{upstreamModel:'gemini-nano-banana-3',pointCost:8}}};
+  const testRoutes=[route,geminiKeyRoute,nativeRoute,editWithoutPath,disabledRoute,visionaryRoute,visionarySeedreamRoute,nanoBanana3Route,nanoBanana3WukongRoute];
   routeModule.getImageRouteById=async id=>testRoutes.find(item=>item.id===id)||null;routeModule.getImageRouteCatalog=async()=>({defaultRouteId:route.id,routes:[route,nativeRoute]});
   // Records are isolated from the checkout by replacing only the persistence boundary.
   const recordModule=require('./generationRecordStore.cjs');const records=new Map();
@@ -220,6 +221,15 @@ test('image routes durably acknowledge before provider work and settle without a
   const markdownDone=await pollUntilDone((await markdownResponse.json()).task_id);
   assert.equal(markdownDone.status,'succeeded');
   assert.deepEqual(markdownDone.images,[markdownImageUrl],'Gemini markdown image URLs are extracted from the text part');
+  await billing.rechargeAccount(account.accountId, 8);
+  providerResult={candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:'AAAA'}}]}}]};
+  const wukongResponse=await request('/api/generate',{method:'POST',body:JSON.stringify({...body,routeId:nanoBanana3WukongRoute.id,modelId:'gemini-nano-banana-3',image_size:'8k',aspect_ratio:'16:9',clientRequestId:'nano-banana-3-wukong-8k'})});
+  assert.equal(wukongResponse.status,202);
+  const wukongAck=await wukongResponse.json();
+  assert.equal((await pollUntilDone(wukongAck.task_id)).status,'succeeded');
+  assert.equal(geminiNativeRequests.at(-1).url,'/v1beta/models/gemini-nano-banana-3:generateContent');
+  assert.equal(geminiNativeRequests.at(-1).body.generationConfig.imageConfig.imageSize,'8K');
+  assert.equal((await billing.getAccountSummary(account.accountId)).points,0,'the Wukong 8K call charges eight points');
   const buffer=await require('sharp')({create:{width:4,height:3,channels:3,background:'#123456'}}).png().toBuffer();
   const saved=await realAssets.prepare({resultUrls:[`data:image/png;base64,${buffer.toString('base64')}`],context:{userId:reg.user.userId,taskId:ack.task_id}});
   await realAssets.drain();
