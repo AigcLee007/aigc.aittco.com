@@ -15,7 +15,7 @@ const createManagedCatalogHarness = (overrides = {}) => {
     size_overrides: JSON.stringify(route.sizeOverrides || {}), is_active: 1,
     is_default_route: route.isDefaultRoute ? 1 : 0,
     is_default_nano_banana_line: 0, updated_at: "2026-11-01 00:00:00.000",
-    ...(route.id === "seedream-5.5-mouxihub" ? overrides : {}),
+    ...(overrides.routeOverrides?.[route.id] || (route.id === "seedream-5.5-mouxihub" ? overrides : {})),
   }));
   const changes = [];
   const execute = async (sql, params = []) => {
@@ -100,6 +100,69 @@ describe("Seedream Mouxihub managed catalog upgrade", () => {
       const route = await loadStore().getImageRouteById("seedream-5.5-mouxihub");
       expect(route).toMatchObject({ label: overrides.label, line: overrides.line_value, upstreamModel: overrides.upstream_model });
       expect(changes).toHaveLength(0);
+    }
+  });
+});
+
+describe("Nano banana 3 managed catalog upgrade", () => {
+  it("repairs the legacy OpenAI endpoint for the existing default route", async () => {
+    const routeId = "gemini-nano-banana-3-default";
+    const { loadStore, changes, rows } = createManagedCatalogHarness({
+      routeOverrides: {
+        [routeId]: {
+          transport: "openai-image",
+          generate_path: "/v1/images/generations?async=true",
+          api_key: "administrator-key",
+          point_cost: 8,
+          label: "我的默认线路",
+          line_value: "默认线路",
+          is_active: 0,
+        },
+      },
+    });
+
+    const route = await loadStore().getImageRouteById(routeId, { includeInactive: true, includeSecrets: true });
+
+    expect(route).toMatchObject({
+      transport: "gemini-native",
+      generatePath: "/v1beta/models/{model}:generateContent",
+      apiKey: "administrator-key",
+      pointCost: 8,
+      label: "我的默认线路",
+      isActive: false,
+      sizeOverrides: {
+        "1k": { upstreamModel: "gemini-nano-banana-3", pointCost: 4 },
+        "2k": { upstreamModel: "gemini-nano-banana-3-2k", pointCost: 4.5 },
+        "4k": { upstreamModel: "gemini-nano-banana-3-4k", pointCost: 5 },
+      },
+    });
+    expect(changes).toContainEqual({ routeId, columns: ["transport", "generate_path", "updated_at"] });
+
+    const writes = changes.length;
+    await loadStore().ensureImageRouteSchema();
+    expect(changes).toHaveLength(writes);
+    expect(rows.find((row) => row.route_id === routeId)).toMatchObject({
+      transport: "gemini-native",
+      generate_path: "/v1beta/models/{model}:generateContent",
+      api_key: "administrator-key",
+      point_cost: 8,
+    });
+  });
+
+  it("leaves custom endpoint changes and routes pointed at another upstream untouched", async () => {
+    const routeId = "gemini-nano-banana-3-default";
+    for (const routeOverride of [
+      { transport: "openai-image", generate_path: "/custom/generate" },
+      { transport: "openai-image", generate_path: "/v1/images/generations?async=true", base_url: "https://other.example" },
+    ]) {
+      const { loadStore, changes } = createManagedCatalogHarness({
+        routeOverrides: { [routeId]: routeOverride },
+      });
+      const route = await loadStore().getImageRouteById(routeId);
+      expect(route.transport).toBe(routeOverride.transport);
+      if (routeOverride.generate_path) expect(route.generatePath).toBe(routeOverride.generate_path);
+      if (routeOverride.base_url) expect(route.baseUrl).toBe(routeOverride.base_url);
+      expect(changes.filter((change) => change.routeId === routeId)).toHaveLength(0);
     }
   });
 });

@@ -498,6 +498,39 @@ const ensureImageRouteSchema = async () => {
           }
         }
 
+        const nanoBanana3Defaults = getStaticRouteDefaults("gemini-nano-banana-3-default");
+        const legacyNanoBanana3GeneratePath = "/v1/images/generations?async=true";
+        if (nanoBanana3Defaults) {
+          const [existingNanoBanana3Rows] = await connection.execute(
+            "SELECT model_family, base_url, transport, generate_path FROM image_routes WHERE route_id = ? LIMIT 1",
+            [nanoBanana3Defaults.route_id],
+          );
+          const existingNanoBanana3 = existingNanoBanana3Rows?.[0];
+          if (
+            existingNanoBanana3?.model_family === nanoBanana3Defaults.model_family &&
+            existingNanoBanana3?.base_url === nanoBanana3Defaults.base_url &&
+            existingNanoBanana3?.transport === "openai-image" &&
+            existingNanoBanana3?.generate_path === legacyNanoBanana3GeneratePath
+          ) {
+            await connection.execute(
+              `UPDATE image_routes
+               SET transport = ?, generate_path = ?, updated_at = ?
+               WHERE route_id = ? AND model_family = ? AND base_url = ?
+                 AND transport = ? AND generate_path = ?`,
+              [
+                nanoBanana3Defaults.transport,
+                nanoBanana3Defaults.generate_path,
+                nowDb,
+                nanoBanana3Defaults.route_id,
+                nanoBanana3Defaults.model_family,
+                nanoBanana3Defaults.base_url,
+                "openai-image",
+                legacyNanoBanana3GeneratePath,
+              ],
+            );
+          }
+        }
+
         const rollDekRouteIds = [
           "gpt-image-2.5-sunburst-native",
           "gpt-image-2.5-sunburst-max",
