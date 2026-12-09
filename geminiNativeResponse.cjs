@@ -36,6 +36,17 @@ const getImageUrl = (value) => {
   return "";
 };
 
+const extractMarkdownImageUrls = (text) => {
+  const images = [];
+  const markdownImagePattern = /!\[[^\]]*\]\((https?:\/\/[^\s)]+|data:image\/[^\s)]+)(?:\s+[^)]*)?\)/gi;
+  let match;
+  while ((match = markdownImagePattern.exec(text))) {
+    const image = normalizeImageValue(match[1]);
+    if (image) images.push(image);
+  }
+  return images;
+};
+
 const parseGeminiNativeResponse = (response = {}) => {
   const responseObject = response && typeof response === "object" ? response : {};
   const images = [];
@@ -63,7 +74,10 @@ const parseGeminiNativeResponse = (response = {}) => {
         addImage(fileData.fileUri || fileData.file_uri, fileData.mimeType || fileData.mime_type);
       }
 
-      if (typeof part.text === "string") text += part.text;
+      if (typeof part.text === "string") {
+        text += part.text;
+        extractMarkdownImageUrls(part.text).forEach((image) => addImage(image));
+      }
     }
   }
 
@@ -100,7 +114,12 @@ const summarizePart = (part = {}) => {
     };
   }
 
-  if (typeof part.text === "string") summary.textLength = part.text.length;
+  if (typeof part.text === "string") {
+    summary.textLength = part.text.length;
+    summary.textHasMarkdownImage = /!\[[^\]]*\]\((?:https?:\/\/|data:image\/)/i.test(part.text);
+    summary.textHasImageDataUri = /data:image\/[^;,]+;base64,/i.test(part.text);
+    summary.textContainsUrl = /https?:\/\//i.test(part.text);
+  }
   return summary;
 };
 

@@ -69,6 +69,33 @@ describe("Gemini native response images", () => {
     expect(result.images).toEqual([url]);
   });
 
+  it("extracts a Markdown image URL from a Gemini text part", () => {
+    const url = "https://images.example/generated.png?sig=private";
+    const result = parseGeminiNativeResponse({
+      candidates: [{ content: { parts: [{ text: `![generated image](${url})` }] } }],
+    });
+
+    expect(result.images).toEqual([url]);
+    expect(result.text).toBe(`![generated image](${url})`);
+  });
+
+  it("extracts an embedded image data URI from a Gemini text part", () => {
+    const dataUri = "data:image/png;base64,iVBORw0KGgo=";
+    const result = parseGeminiNativeResponse({
+      candidates: [{ content: { parts: [{ text: `![generated image](${dataUri})` }] } }],
+    });
+
+    expect(result.images).toEqual([dataUri]);
+  });
+
+  it("does not interpret an ordinary website link in text as a generated image", () => {
+    const result = parseGeminiNativeResponse({
+      candidates: [{ content: { parts: [{ text: "Read more at https://example.com/about" }] } }],
+    });
+
+    expect(result.images).toEqual([]);
+  });
+
   it("retains text parts without treating ordinary text as an image", () => {
     const result = parseGeminiNativeResponse({
       candidates: [{ content: { parts: [{ text: "Image generated." }] } }],
@@ -95,6 +122,7 @@ describe("Gemini native response images", () => {
 
     expect(summary.candidateCount).toBe(1);
     expect(summary.candidates[0]).toMatchObject({ finishReason: "STOP", partCount: 3 });
+    expect(summary.candidates[0].parts[0]).toMatchObject({ textLength: 22, textContainsUrl: false });
     expect(summary.candidates[0].parts[1]).toMatchObject({
       keys: ["inlineData"],
       inlineData: { mimeType: "image/png", dataLength: 19 },
