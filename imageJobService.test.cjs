@@ -40,6 +40,22 @@ test('persists actual generation names and exposes the same safe snapshot in get
   assert.doesNotMatch(JSON.stringify(await service.get(accepted.task_id, 'owner-a')), /must-never-reach-browser/);
 });
 
+test('retains the Nano Banana 3 layer option in persisted job responses', async t => {
+  const results=['/api/image-job-assets/base.png','/api/image-job-assets/layer-a.png','/api/image-job-assets/layer-b.png'];
+  const {service,store}=await harness(t,{execute:async()=>({images:results})});
+  const accepted=await service.submit(submission({body:{prompt:'layered image',clientRequestId:'layered-request',modelId:'nano-banana-3',layers:true}}));
+  const completed=await waitFor(async()=>{
+    const job=await service.get(accepted.task_id,'owner-a');
+    return job.status==='succeeded'?job:null;
+  });
+
+  assert.equal(completed.modelId,'nano-banana-3');
+  assert.equal(completed.layers,true);
+  assert.deepEqual(completed.results,results);
+  assert.equal((await store.get(accepted.task_id)).layers,true);
+  assert.equal((await service.list('owner-a'))[0].layers,true);
+});
+
 test('operations snapshot separates occupied workers, upstream queue, and local queue without persistence reads', async t => {
   const gate=deferred();let polls=0;t.after(()=>gate.resolve());
   const {service,store}=await harness(t,{concurrency:3,userConcurrency:2,maxQueued:9,userMaxQueued:7,
@@ -314,6 +330,7 @@ test('public recovery list reads only projected metadata and preserves every vis
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
   const job={taskId:'job-projection',requestId:'projection',userId:'owner-a',uiMode:'canvas',
     status:'succeeded',progress:100,createdAt:'2026-10-16T01:00:00.000Z',completedAt:'2026-10-16T01:01:00.000Z',
+    modelId:'nano-banana-3',layers:true,
     resultUrls:['/original-one.png','/original-two.png'],previewUrl:'/preview-one.webp',storageStatus:'pending',
     billing:{points:2},prompt:'a bird',model:'test',clientLiveTaskIds:['node-one','node-two'],
     payload:{preview_urls:['/preview-one.webp','/preview-two.webp'],raw:'x'.repeat(2*1024*1024)},
@@ -335,6 +352,8 @@ test('public recovery list reads only projected metadata and preserves every vis
   const expected=await service.get(job.taskId,job.userId);
   const jobs=await service.list(job.userId,{uiMode:'canvas'});
   assert.deepEqual(jobs,[{...expected,ui_mode:'canvas',client_live_task_ids:job.clientLiveTaskIds}]);
+  assert.equal(jobs[0].modelId,'nano-banana-3');
+  assert.equal(jobs[0].layers,true);
   const ordering=statements.at(-2),listing=statements.at(-1);
   assert.match(ordering.sql,/^SELECT task_id FROM image_jobs WHERE user_id = \?.*ORDER BY created_at_ms DESC LIMIT 100/);
   assert.deepEqual(ordering.params,['owner-a','canvas']);

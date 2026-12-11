@@ -195,6 +195,7 @@ function createImageJobService(options = {}) {
     ...(job.generationInfo ? { generationInfo: publicGenerationInfo(job.generationInfo) } : {}),
     clientRequestId:job.requestId,clientLiveTaskIds:job.clientLiveTaskIds||[],
     prompt:job.prompt||'',model:job.model||null,modelId:job.modelId||null,routeId:job.routeId||null,
+    ...(job.layers===true?{layers:true}:{}),
     outputSize:job.outputSize||null,aspectRatio:job.aspectRatio||null,uiMode:job.uiMode||'canvas',
     status:publicStatus(job),
     preview_url:job.previewUrl||null,thumbnail_url:job.previewUrl||null,storage_status:job.storageStatus||null,storage_mode:job.storageMode||'auto',
@@ -508,7 +509,7 @@ function createImageJobService(options = {}) {
       if(ownPending>=userMaxQueued)throw Object.assign(statusError(`您已有 ${ownPending} 张图片在生成或排队，请等待部分完成后再提交`,429),{code:'USER_QUEUE_FULL'});
       const queued=(await store.list({status:'queued',limit:maxQueued})).length;
       if(queued>=maxQueued)throw Object.assign(statusError('图片任务队列繁忙，请稍后再试',429),{code:'GLOBAL_QUEUE_FULL'});
-      const now=Date.now();const {job}=await store.admit({taskId:`job-${crypto.randomBytes(16).toString('hex')}`,requestId,userId:String(userId),endpoint,fingerprint:fp,createdAt:new Date(now).toISOString(),deadlineAt:now+deadlineMs,uiMode:body.uiMode==='classic'?'classic':'canvas',clientLiveTaskIds:Array.isArray(body.clientLiveTaskIds)?body.clientLiveTaskIds:body.clientLiveTaskId?[body.clientLiveTaskId]:[],prompt:body.prompt,modelId:body.modelId,model:body.model,routeId:body.routeId,outputSize:body.image_size||body.size,aspectRatio:body.aspect_ratio||body.aspectRatio,storageMode:endpoint==='/api/upscale'?'auto':normalizeStorageMode(body.storageMode)},{body:{body,identity,headers:{authorization:headers.authorization||''}}});
+      const now=Date.now();const {job}=await store.admit({taskId:`job-${crypto.randomBytes(16).toString('hex')}`,requestId,userId:String(userId),endpoint,fingerprint:fp,createdAt:new Date(now).toISOString(),deadlineAt:now+deadlineMs,uiMode:body.uiMode==='classic'?'classic':'canvas',clientLiveTaskIds:Array.isArray(body.clientLiveTaskIds)?body.clientLiveTaskIds:body.clientLiveTaskId?[body.clientLiveTaskId]:[],prompt:body.prompt,modelId:body.modelId,model:body.model,routeId:body.routeId,outputSize:body.image_size||body.size,aspectRatio:body.aspect_ratio||body.aspectRatio,layers:body.layers===true,storageMode:endpoint==='/api/upscale'?'auto':normalizeStorageMode(body.storageMode)},{body:{body,identity,headers:{authorization:headers.authorization||''}}});
       const label=identity?.username||identity?.email||identity?.user?.username||identity?.user?.email;
       if(label)operationsLabels.set(job.taskId,operationsText(label,255));
       observeOperations({...job,...(label?{userLabel:operationsLabels.get(job.taskId)}:{})},{events:false});
