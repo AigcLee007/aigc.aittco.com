@@ -2,12 +2,10 @@ import imageRouteCatalog from '../../config/imageRoutes.json';
 import { getImageModelById, getImageModelRequestName } from './imageModels';
 import { roundNonNegativePoint } from '../utils/pointFormat';
 
-export const MOUXIHUB_MIDJOURNEY_ROUTE_ID = 'midjourney-v8.2-mouxihub-fast';
-
-export type ImageRouteTransport = 'openai-image' | 'gemini-native' | 'higgsfield-image' | 'metaso-image';
+export type ImageRouteTransport = 'openai-image' | 'gemini-native' | 'higgsfield-image' | 'midjourney-proxy' | 'metaso-image';
 export type ImageRouteMode = 'async' | 'sync';
 export type ImageRouteSizeKey = '1k' | '2k' | '4k' | '8k' | '720p' | '1080p';
-export type ImageRouteQuality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | '0.25' | '0.5' | '1' | '2';
+export type ImageRouteQuality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export const DEFAULT_IMAGE_ROUTE_QUALITIES: ImageRouteQuality[] = [
   'auto',
@@ -438,12 +436,14 @@ export const getImageRouteSizeOverride = (
 export const getImageRoutePointCost = (
   route?: ImageRouteConfig | null,
   imageSize?: string,
+  options: { layers?: boolean } = {},
 ): number => {
   const sizeOverride = getImageRouteSizeOverride(route, imageSize);
-  if (sizeOverride && Number.isFinite(sizeOverride.pointCost)) {
-    return roundNonNegativePoint(sizeOverride.pointCost, 0);
-  }
-  return roundNonNegativePoint(route?.pointCost || 0, 0);
+  const baseCost = (sizeOverride && Number.isFinite(sizeOverride.pointCost)
+    ? sizeOverride.pointCost
+    : route?.pointCost) ?? 0;
+  const layerSurcharge = route?.modelFamily === 'nano-banana-3' && route.line === 'directapi' && options.layers ? 3 : 0;
+  return roundNonNegativePoint(baseCost + layerSurcharge, 0);
 };
 
 export const getImageRouteEstimatedPointCost = (
@@ -471,6 +471,10 @@ export const getImageRouteEstimatedPointCost = (
 export const getImageRouteSupportedQualities = (
   route?: ImageRouteConfig | null,
 ): ImageRouteQuality[] => normalizeSupportedQualities(route?.supportedQualities);
+
+export const getDefaultImageRouteQuality = (
+  route?: ImageRouteConfig | null,
+): ImageRouteQuality => getImageRouteSupportedQualities(route)[0] || 'auto';
 
 export const getImageRouteSizeOptions = (
   route?: ImageRouteConfig | null,

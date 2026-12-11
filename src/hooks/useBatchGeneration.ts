@@ -420,6 +420,10 @@ export function useBatchGeneration({
         prompt: task.prompt,
         aspectRatio: batch.settings.aspectRatio,
         imageSize: batch.settings.imageSize,
+        background: batch.settings.nanoBananaBackground || 'AUTO',
+        webSearch: batch.settings.nanoBananaWebSearch === true,
+        thinkingLevel: batch.settings.nanoBananaThinkingLevel || 'MEDIUM',
+        layers: batch.settings.nanoBananaLayers === true,
         references,
       }, nodeId, task.requestId);
 

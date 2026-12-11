@@ -22,6 +22,7 @@ import {
 } from '../src/config/imageModels';
 import {
   canUseDirectUserApiKeyForImageModel,
+  getDefaultImageRouteQuality,
   getLowestCostImageRouteForModel,
   getImageRouteEstimatedPointCost,
   getImageRoutePointCost,
@@ -69,6 +70,15 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
     setCustomRatio,
     imageSize,
     setImageSize,
+    thinkingLevel,
+    setThinkingLevel,
+    nanoBananaBackground,
+    setNanoBananaBackground,
+    nanoBananaWebSearch,
+    setNanoBananaWebSearch,
+    nanoBananaLayers,
+    setNanoBananaLayers,
+    referenceImages,
     quantity,
     setQuantity,
     imageModel,
@@ -125,34 +135,28 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
   const showLineSelector = availableRoutes.length > 1;
   const showSizeSelector = shouldShowImageSizeSelector(currentModel.id);
   const isGptImage2 = isGptImageCompatibleModel(currentModel.id);
-  const isMidjourney = isMidjourneyImageModel(currentModel.id);
+  const isNanoBanana3 = currentModel.id === 'nano-banana-3';
   const showQualitySelector = isGptImage2 && !currentModel.id.toLowerCase().startsWith('seedream-');
   const selectedRoute = getSelectedImageRoute(currentModel.id, imageLine);
-  const supportsAnimation = isGptImageAnimationRoute(selectedRoute);
+  const showRouteKNanoBanana3 = isNanoBanana3 && selectedRoute.line === 'routek';
+  const nanoBananaThinkingLevels = showRouteKNanoBanana3 ? ['MINIMAL', 'MEDIUM', 'HIGH'] : ['LOW', 'MEDIUM', 'HIGH'];
+  const nanoBananaThinkingLevel = nanoBananaThinkingLevels.includes(String(thinkingLevel).toUpperCase())
+    ? String(thinkingLevel).toUpperCase()
+    : 'MEDIUM';
   const sizeOptions = getImageRouteSizeOptions(selectedRoute, baseSizeOptions);
   const effectiveSize = sizeOptions.includes(normalizedSize)
     ? normalizedSize
     : sizeOptions[0] || getDefaultImageSizeForModel(currentModel.id);
-  const currentUnitCost = getImageRoutePointCost(selectedRoute, effectiveSize);
-  const currentPerImageEstimate = getImageRouteEstimatedPointCost(
-    selectedRoute,
-    effectiveSize,
-    1,
-    referenceImageCount,
-  );
-  const currentTotalCost = getImageRouteEstimatedPointCost(
-    selectedRoute,
-    effectiveSize,
-    quantity,
-    referenceImageCount,
-  );
-  const inputImagePointCost = Number(
-    selectedRoute.sizeOverrides?.[effectiveSize as '1k' | '2k' | '4k']?.inputImagePointCost || 0,
-  );
+  const canUseNanoBananaLayers = isNanoBanana3 && effectiveSize !== '8k' && referenceImages.length > 0;
+  const currentUnitCost = getImageRoutePointCost(selectedRoute, effectiveSize, {
+    layers: nanoBananaLayers && canUseNanoBananaLayers,
+  });
+  const currentTotalCost = currentUnitCost * Math.max(1, Number(quantity || 1));
   const supportedQualities = useMemo(
     () => getImageRouteSupportedQualities(selectedRoute),
     [selectedRoute],
   );
+  const defaultQuality = getDefaultImageRouteQuality(selectedRoute);
   const gptQualityOptions = useMemo(() => {
     const labels: Record<ImageRouteQuality, string> = {
       auto: '自动',
@@ -202,11 +206,15 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
 
   useEffect(() => {
     if (!supportedQualities.includes(gptImageQuality)) {
-      setGptImageQuality(supportedQualities.includes('auto') ? 'auto'
-        : supportedQualities.includes('medium') ? 'medium'
-        : supportedQualities.includes('1') ? '1' : supportedQualities[0]);
+      setGptImageQuality(defaultQuality);
     }
-  }, [gptImageQuality, setGptImageQuality, supportedQualities]);
+  }, [defaultQuality, gptImageQuality, setGptImageQuality, supportedQualities]);
+
+  useEffect(() => {
+    if (isNanoBanana3 && effectiveSize === '8k' && nanoBananaLayers) {
+      setNanoBananaLayers(false);
+    }
+  }, [effectiveSize, isNanoBanana3, nanoBananaLayers, setNanoBananaLayers]);
 
   useEffect(() => {
     if (availableRoutes.length === 0) return;
@@ -229,12 +237,9 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
     setImageLine,
   ]);
 
-  useEffect(() => {
-    if (isMidjourney && !MIDJOURNEY_ASPECT_RATIOS.includes(aspectRatio)) setAspectRatio('1:1');
-  }, [isMidjourney, aspectRatio, setAspectRatio]);
-
   const isHiggsfield = getHiggsfieldImageOptions(currentModel.id) !== null;
   const isMetaso = selectedRoute.transport === 'metaso-image';
+  const isMidjourney = selectedRoute.transport === 'midjourney-proxy';
   const ratioOptions = useMemo(() => {
     const extraRatios = getImageModelExtraAspectRatios(currentModel.id).map((value) => ({
       label: value,
@@ -254,7 +259,7 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
         merged.findIndex((item) => item.value === option.value) === index &&
         (!isMidjourney || MIDJOURNEY_ASPECT_RATIOS.includes(option.value)),
     );
-  }, [currentModel.id, currentModel.supportsCustomRatio, isMidjourney, isHiggsfield, isMetaso]);
+  }, [currentModel.id, currentModel.supportsCustomRatio, isHiggsfield, isMetaso]);
 
   useEffect(() => {
     if (!isHiggsfield && !isMetaso) return;
@@ -394,31 +399,43 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
         </div>
       </div>
 
-      {supportsAnimation && (
-        <div className="mt-3 grid grid-cols-2 gap-3">
+      {isNanoBanana3 && (
+        <div className="mt-2 grid grid-cols-[1fr_1fr_auto_auto] items-end gap-2">
           <div>
-            <label className="mb-1 block text-[10px] text-gray-500">图片格式</label>
-            <DropUpSelect value={gptImageOutputFormat === 'gif' ? 'gif' : 'png'}
-              onChange={value => setGptImageOutputFormat(value as 'png' | 'gif')}
-              options={[{ value: 'png', label: '静态 PNG' }, { value: 'gif', label: '动态 GIF' }]} />
+            <label className="mb-1 block text-[10px] text-gray-500">背景</label>
+            <DropUpSelect
+              value={nanoBananaBackground}
+              onChange={(value) => setNanoBananaBackground(value as typeof nanoBananaBackground)}
+              options={[
+                { value: 'AUTO', label: '自动' },
+                { value: 'OPAQUE', label: '不透明' },
+                { value: 'TRANSPARENT', label: '透明' },
+              ]}
+            />
           </div>
           <div>
-            <label className="mb-1 block text-[10px] text-gray-500">复杂度</label>
-            <DropUpSelect value={gptImageComplexity} onChange={value => setGptImageComplexity(value as 'auto' | 'low' | 'medium' | 'high')}
-              options={[{value:'auto',label:'自动'},{value:'low',label:'低'},{value:'medium',label:'中'},{value:'high',label:'高'}]} />
+            <label className="mb-1 block text-[10px] text-gray-500">推理强度</label>
+            <DropUpSelect
+              value={nanoBananaThinkingLevel}
+              onChange={(value) => setThinkingLevel(value)}
+              options={nanoBananaThinkingLevels.map((value) => ({ value, label: value }))}
+            />
           </div>
-          {gptImageOutputFormat === 'gif' && <>
-            <label className="text-[10px] text-gray-500">GIF 帧数
-              <input aria-label="GIF 帧数" type="number" min={2} max={16} step={1} value={gptGifFrameCount}
-                onChange={event => setGptGifFrameCount(Number(event.target.value))}
-                className="mt-1 w-full rounded-md border border-white/10 bg-gray-900 p-2 text-xs text-white" />
-            </label>
-            <label className="text-[10px] text-gray-500">每帧时长（ms）
-              <input aria-label="GIF 每帧时长" type="number" min={20} max={2000} step={10} value={gptGifFrameDuration}
-                onChange={event => setGptGifFrameDuration(Number(event.target.value))}
-                className="mt-1 w-full rounded-md border border-white/10 bg-gray-900 p-2 text-xs text-white" />
-            </label>
-          </>}
+          <label className="flex min-h-9 items-center gap-1.5 whitespace-nowrap text-[11px] text-gray-400">
+            <input type="checkbox" aria-label="网页搜索" checked={nanoBananaWebSearch} onChange={(event) => setNanoBananaWebSearch(event.target.checked)} className="h-3.5 w-3.5 accent-blue-500" />
+            网页搜索
+          </label>
+          <label className="flex min-h-9 items-center gap-1.5 whitespace-nowrap text-[11px] text-gray-400">
+            <input
+              type="checkbox"
+              aria-label="分层输出"
+              checked={nanoBananaLayers && canUseNanoBananaLayers}
+              disabled={!canUseNanoBananaLayers}
+              onChange={(event) => setNanoBananaLayers(event.target.checked)}
+              className="h-3.5 w-3.5 accent-blue-500"
+            />
+            分层
+          </label>
         </div>
       )}
 
@@ -440,7 +457,7 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
           <div className="min-w-0">
             <div className="text-[10px] text-gray-400">当前配置消耗</div>
             <div className="mt-0.5 truncate text-[11px] text-gray-500">
-              {currentModel.label} / {selectedRoute.label} / {effectiveSize.toUpperCase()} / {isMidjourney ? `${quantity} 组（${quantity * 4} 张）` : `${quantity} 张`}
+              {currentModel.label} / {selectedRoute.label} / {isMidjourney ? `${quantity} 组` : `${effectiveSize.toUpperCase()} / ${quantity} 张`}
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5 rounded-lg border border-yellow-400/20 bg-black/20 px-2.5 py-1.5 text-sm font-semibold text-yellow-300">
@@ -449,11 +466,7 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
           </div>
         </div>
         <div className="mt-2 text-[10px] leading-4 text-gray-500">
-          {isMidjourney
-            ? `每张 ${(currentUnitCost / 4).toFixed(0)} 金币，每组 4 张，共 ${currentUnitCost.toFixed(0)} 金币。`
-            : inputImagePointCost > 0 && referenceImageCount > 0
-              ? `单张预计 ${currentPerImageEstimate.toFixed(1)} 点（含 ${referenceImageCount} 张参考图），最终按数量自动合计。`
-              : `单张 ${currentUnitCost.toFixed(1)} 点，最终按数量自动合计。`}
+          {isMidjourney ? `每组 ${currentUnitCost.toFixed(1)} 点，每组通常返回 4 张原图。` : `单张 ${currentUnitCost.toFixed(1)} 点${selectedRoute.line === 'directapi' && nanoBananaLayers && canUseNanoBananaLayers ? '（含分层 +3 点）' : ''}，最终按数量自动合计。`}
         </div>
       </div>
     </>

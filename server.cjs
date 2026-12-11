@@ -45,16 +45,13 @@ const {
   buildHiggsfieldImageInput, submitHiggsfieldImage, pollHiggsfieldImage,
 } = require("./higgsfieldImageApi.cjs");
 const {
+  MODEL_ID: MIDJOURNEY_IMAGE_MODEL, isMidjourneyImageRoute, getMidjourneyApiKey,
+  isMidjourneyRouteReady, buildMidjourneyInput, submitMidjourneyImage, pollMidjourneyImage,
+} = require("./midjourneyImageApi.cjs");
+const {
   MODEL_ID: METASO_IMAGE_MODEL, isMetasoImageRoute, isMetasoRouteReady,
   buildMetasoImageInput, submitMetasoImage, pollMetasoImage,
 } = require("./metasoImageApi.cjs");
-const { isGptImageAnimationRoute, getGptImageAnimationFields, normalizeAnimationSize } = require("./gptImageAnimationPolicy.cjs");
-const { MODEL_ID: MIDJOURNEY_MODEL_ID, DISCOUNT_ROUTE_ID, isMidjourneyImageRoute, normalizeMidjourneyImageRequest, normalizeMidjourneyImageTask } = require("./midjourneyImagePolicy.cjs");
-const {
-  ROUTE_ID: MOUXIHUB_MIDJOURNEY_ROUTE_ID, isMouxihubMidjourneyRoute, getMidjourneyApiKey,
-  isMidjourneyRouteReady, buildMidjourneyInput, submitMidjourneyImage, pollMidjourneyImage,
-} = require("./mouxihubMidjourneyApi.cjs");
-const { activateMidjourney } = require("./scripts/activate-midjourney-v82-tehui.cjs");
 const { parseGeminiPromptOptions, parseGeminiReversePrompt } = require("./promptToolResponse.cjs");
 const {
   parseGeminiNativeResponse,
@@ -265,6 +262,9 @@ const resolveImageRoute = async (routeId, { includeInactive = false, routeFamily
   if (!fallbackRoute?.id) {
     return null;
   }
+  if (isHiggsfieldImageModel(routeFamily) && fallbackRoute.modelFamily !== routeFamily) return null;
+  if (routeFamily === MIDJOURNEY_IMAGE_MODEL && fallbackRoute.modelFamily !== routeFamily) return null;
+  if (routeFamily === METASO_IMAGE_MODEL && !isMetasoImageRoute(fallbackRoute)) return null;
 
   if ((isHiggsfieldImageModel(routeFamily) || routeFamily === MIDJOURNEY_MODEL_ID) && fallbackRoute.modelFamily !== routeFamily) return null;
   if (routeFamily === METASO_IMAGE_MODEL && !isMetasoImageRoute(fallbackRoute)) return null;
@@ -311,7 +311,8 @@ const normalizeAuthorization = (value) => {
   return `Bearer ${cleaned.replace(/\s+/g, "")}`;
 };
 const allowsDirectUserApiKeyRoute = (route) => {
-  return !isHiggsfieldImageRoute(route) && !isMouxihubMidjourneyRoute(route) && !isMetasoImageRoute(route) && route?.allowUserApiKeyWithoutLogin === true;
+  return !isHiggsfieldImageRoute(route) && !isMidjourneyImageRoute(route) && !isMetasoImageRoute(route) &&
+    route?.allowUserApiKeyWithoutLogin === true;
 };
 const shouldUseUserProvidedApiKey = (route, fallbackAuthorization) =>
   allowsDirectUserApiKeyRoute(route) &&
@@ -329,10 +330,6 @@ const toPublicImageRouteSizeOverrides = (overrides) => {
       rawValue?.pointCost !== null &&
       rawValue?.pointCost !== "";
     const pointCost = hasPointCost ? toPointNumber(rawValue.pointCost, 0) : null;
-    const rawInputImagePointCost = Number.parseFloat(String(rawValue?.inputImagePointCost ?? ""));
-    const inputImagePointCost = Number.isFinite(rawInputImagePointCost) && rawInputImagePointCost >= 0
-      ? rawInputImagePointCost
-      : null;
     if (!normalizeRouteSizeKey(key)) {
       return accumulator;
     }
@@ -359,7 +356,8 @@ const toPublicImageRoute = (route = {}) => ({
   line: String(route.line || "default").trim(),
   transport: String(route.transport || "openai-image").trim(),
   mode: String(route.mode || "async").trim(),
-  requiresDataUriReferences: isVisionaryImageRoute(route) || isMetasoImageRoute(route) || (isHiggsfieldImageRoute(route) && Boolean(route.editPath)),
+  requiresDataUriReferences: isVisionaryImageRoute(route) || isMidjourneyImageRoute(route) ||
+    isMetasoImageRoute(route) || (isHiggsfieldImageRoute(route) && Boolean(route.editPath)),
   ...(isHiggsfieldImageRoute(route) || isMetasoImageRoute(route) ? { editPath: route.editPath || "" } : {}),
   allowUserApiKeyWithoutLogin: allowsDirectUserApiKeyRoute(route),
   pointCost: toPointNumber(route.pointCost || 0),
@@ -392,7 +390,7 @@ const toPublicImageRouteCatalog = (catalog = {}) => ({
   defaultNanoBananaLine: String(catalog.defaultNanoBananaLine || "line1").trim(),
   routes: Array.isArray(catalog.routes) ? catalog.routes
     .filter(route => !isHiggsfieldImageRoute(route) || hasHiggsfieldImageKey())
-    .filter(route => !isMouxihubMidjourneyRoute(route) || isMidjourneyRouteReady(route))
+    .filter(route => !isMidjourneyImageRoute(route) || isMidjourneyRouteReady(route))
     .filter(route => !isMetasoImageRoute(route) || isMetasoRouteReady(route))
     .map(toPublicImageRoute) : [],
 });
@@ -653,6 +651,18 @@ const applyVisionaryImageCompat = (requestBody = {}) => {
   const normalized = normalizeVisionaryImageRequest(requestBody);
   for (const key of Object.keys(requestBody)) delete requestBody[key];
   Object.assign(requestBody, normalized);
+};
+const getNanoBananaLayerSurchargePerImage = (route, requestBody = {}) =>
+  route?.modelFamily === "nano-banana-3" &&
+  String(route?.line || "").toLowerCase() === "directapi" &&
+  requestBody.layers === true
+    ? 3
+    : 0;
+const getRoutePointCost = (route, quantity = 1, requestBody = {}) => {
+  const sizeOverride = getRouteSizeOverride(route, requestBody);
+  const basePointCost = toPointNumber(sizeOverride?.pointCost ?? route?.pointCost ?? 0);
+  const pointCost = basePointCost + getNanoBananaLayerSurchargePerImage(route, requestBody);
+  return toPointNumber(Math.max(0, pointCost) * Math.max(1, Number(quantity || 1)), 0);
 };
 const getVideoDurationSeconds = (requestBody = {}, model = null) => {
   const parsed = Number.parseFloat(String(requestBody.duration || model?.defaultDuration || 0));
@@ -1923,7 +1933,22 @@ const executeGeminiNativeGenerate = async ({
   logTag = "Gemini Generate",
 }) => {
   const { aspect_ratio, image_size, thinking_level, output_format } = requestBody;
-  const strictNativeConfig = requestBody.strict_native_config === true;
+  const requestedBackground =
+    requestBody.image_background ||
+    requestBody.background ||
+    requestBody.generationConfig?.imageConfig?.background ||
+    requestBody.generationConfig?.image_config?.background;
+  const requestedThinkingLevel =
+    thinking_level ||
+    requestBody.generationConfig?.thinkingConfig?.thinkingLevel ||
+    requestBody.generationConfig?.thinking_config?.thinking_level;
+  const requestedWebSearch = requestBody.google_search === true || requestBody.web_search === true ||
+    (Array.isArray(requestBody.tools) && requestBody.tools.some((tool) => tool?.googleSearch || tool?.google_search));
+  const wantsLayers = requestBody.layers === true;
+  const isRouteKRoute = String(route?.line || '').toLowerCase() === 'routek';
+  const isMouxiOfficialRoute = String(route?.line || '').toLowerCase() === 'mouxi-official';
+  const strictNativeConfig = requestBody.strict_native_config === true ||
+    Boolean(requestedBackground || requestedThinkingLevel || requestedWebSearch || wantsLayers);
   const model = getRouteModelName(route, requestBody, "gemini-3-pro-image-preview");
 
   let prompt = requestBody.prompt;
@@ -2057,6 +2082,12 @@ const executeGeminiNativeGenerate = async ({
     requestBody.generationConfig?.image_config?.image_size ||
     "1K"
   ).toUpperCase();
+  if (wantsLayers && seenImageParts.size === 0) {
+    throw Object.assign(new Error("分层输出需要至少一张参考图"), { status: 400 });
+  }
+  if (wantsLayers && finalImageSize === "8K") {
+    throw Object.assign(new Error("8K 不支持分层输出"), { status: 400 });
+  }
   const finalAspectRatio =
     requestBody.aspect_ratio ||
     requestBody.aspectRatio ||
@@ -2073,36 +2104,100 @@ const executeGeminiNativeGenerate = async ({
   const endpoint = buildRouteUrl(route, route.generatePath, { model });
   const authorization = getRouteAuthorization(route, fallbackAuthorization);
   const buildGeminiBodies = (resolvedImageSize) => {
+    const imageConfig = {
+      aspectRatio: normalizedAspectRatio,
+      imageSize: resolvedImageSize,
+    };
+    if (requestedBackground && !isRouteKRoute && !isMouxiOfficialRoute) {
+      imageConfig.background = String(requestedBackground).trim().toUpperCase();
+    }
+    if (isRouteKRoute && (wantsLayers || requestedBackground === 'TRANSPARENT')) {
+      imageConfig.imageOutputOptions = { mimeType: 'image/png' };
+    }
+    const routeKBackgroundPrompt = isRouteKRoute && !wantsLayers
+      ? requestedBackground === 'TRANSPARENT'
+        ? '背景必须透明，使用真正的透明 Alpha 通道，不要添加棋盘格、纯色底或其他背景。'
+        : requestedBackground === 'OPAQUE'
+          ? '背景必须是不透明的，不要输出透明 Alpha 通道。'
+          : ''
+      : '';
+    const routeKPrompt = [
+      prompt,
+      routeKBackgroundPrompt,
+      wantsLayers ? requestedBackground === 'TRANSPARENT'
+        ? '背景必须透明。将参考图拆分成多张同尺寸、保留原始画布和元素位置的独立前景图层，每个图层单独输出为带 Alpha 通道的 PNG，不要生成不透明背景层，也不要合成为单张图片。'
+        : '将参考图拆分成多张同尺寸、保留原始画布和元素位置的独立图层。按从后到前顺序先输出一张移除前景对象并补全后的不透明背景，再将每个前景元素分别输出为一张 PNG 透明背景图。每个图层单独作为一张图片返回，不要把图层合成为单张图片。'
+        : '',
+    ].filter(Boolean).join('\n\n');
+    const routeKParts = isRouteKRoute && (wantsLayers || routeKBackgroundPrompt)
+      ? [...camelParts.slice(1), { text: routeKPrompt }]
+      : camelParts;
+    const routeKSnakeParts = isRouteKRoute && (wantsLayers || routeKBackgroundPrompt)
+      ? [...snakeParts.slice(1), { text: routeKPrompt }]
+      : snakeParts;
     const camelBody = {
-      contents: [{ role: "user", parts: camelParts }],
+      contents: [{ role: "user", parts: routeKParts }],
       generationConfig: {
-        responseModalities:
-          output_format === "IMAGE_ONLY" ? ["IMAGE"] : ["IMAGE", "TEXT"],
+        responseModalities: isRouteKRoute
+          ? ["TEXT", "IMAGE"]
+          : output_format === "IMAGE_ONLY" ? ["IMAGE"] : ["IMAGE", "TEXT"],
         candidateCount,
-        imageConfig: {
-          aspectRatio: normalizedAspectRatio,
-          imageSize: resolvedImageSize,
-        },
+        imageConfig,
       },
     };
 
-    if (thinking_level) {
+    if (requestedThinkingLevel) {
+      const normalizedThinkingLevel = String(requestedThinkingLevel).trim().toUpperCase();
       camelBody.generationConfig.thinkingConfig = {
-        thinkingLevel: String(thinking_level).toUpperCase(),
+        thinkingLevel: isMouxiOfficialRoute
+          ? normalizedThinkingLevel === 'LOW' || normalizedThinkingLevel === 'MINIMAL'
+            ? 'minimal'
+            : normalizedThinkingLevel.toLowerCase()
+          : normalizedThinkingLevel,
       };
+    }
+    if (wantsLayers && !isRouteKRoute) camelBody.layers = true;
+    if (requestedWebSearch) camelBody.tools = [{ googleSearch: {} }];
+    if (isMouxiOfficialRoute && requestedBackground && requestedBackground !== 'AUTO') {
+      camelBody.transparentBackground = String(requestedBackground).trim().toUpperCase() === 'TRANSPARENT';
+      camelBody.background = String(requestedBackground).trim().toUpperCase() === 'TRANSPARENT' ? 'transparent' : 'opaque';
+    }
+    if (isMouxiOfficialRoute && wantsLayers) {
+      delete camelBody.layers;
+      camelBody.layer_decomposition = true;
+      camelBody.layer_decomposition_options = {};
     }
 
     const snakeBody = {
-      contents: [{ role: "user", parts: snakeParts }],
+      contents: [{ role: "user", parts: routeKSnakeParts }],
       generationConfig: {
-        response_modalities:
-          output_format === "IMAGE_ONLY" ? ["IMAGE"] : ["IMAGE", "TEXT"],
+        response_modalities: isRouteKRoute
+          ? ["TEXT", "IMAGE"]
+          : output_format === "IMAGE_ONLY" ? ["IMAGE"] : ["IMAGE", "TEXT"],
         candidate_count: candidateCount,
         image_config: {
           aspect_ratio: normalizedAspectRatio,
           image_size: resolvedImageSize,
+          ...(requestedBackground && !isRouteKRoute && !isMouxiOfficialRoute ? { background: String(requestedBackground).trim().toUpperCase() } : {}),
+          ...(isRouteKRoute && (wantsLayers || requestedBackground === 'TRANSPARENT') ? { image_output_options: { mime_type: 'image/png' } } : {}),
         },
+        ...(requestedThinkingLevel ? {
+          thinking_config: {
+            thinking_level: isMouxiOfficialRoute && String(requestedThinkingLevel).trim().toUpperCase() === 'LOW'
+              ? 'minimal'
+              : String(requestedThinkingLevel).trim().toLowerCase(),
+          },
+        } : {}),
       },
+      ...(requestedWebSearch ? { tools: [{ google_search: {} }] } : {}),
+      ...(isMouxiOfficialRoute && requestedBackground && requestedBackground !== 'AUTO' ? {
+        transparent_background: String(requestedBackground).trim().toUpperCase() === 'TRANSPARENT',
+        background: String(requestedBackground).trim().toUpperCase() === 'TRANSPARENT' ? 'transparent' : 'opaque',
+      } : {}),
+      ...(wantsLayers ? isMouxiOfficialRoute
+        ? { layer_decomposition: true, layer_decomposition_options: {} }
+        : { layers: true }
+        : {}),
     };
 
     const debugBody = JSON.parse(JSON.stringify(camelBody));
@@ -2933,10 +3028,12 @@ app.get("/api/image-routes/catalog", async (_req, res) => {
 app.get("/api/image-models/catalog", async (_req, res) => {
   try {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-    const [catalog, routes] = await Promise.all([getImageModelCatalog(), getImageRouteCatalog()]);
-    const showMetaso = routes.routes.some(route => isMetasoImageRoute(route) && isMetasoRouteReady(route));
+    const [catalog, imageRoutes] = await Promise.all([getImageModelCatalog(), getImageRouteCatalog()]);
+    const showMidjourney = imageRoutes.routes.some(route => isMidjourneyImageRoute(route) && isMidjourneyRouteReady(route));
+    const showMetaso = imageRoutes.routes.some(route => isMetasoImageRoute(route) && isMetasoRouteReady(route));
     const models = catalog.models
       .filter(model => !isHiggsfieldImageModel(model.id) || hasHiggsfieldImageKey())
+      .filter(model => model.id !== MIDJOURNEY_IMAGE_MODEL || showMidjourney)
       .filter(model => model.id !== METASO_IMAGE_MODEL || showMetaso);
     res.json({
       success: true,
@@ -3618,6 +3715,8 @@ const legacyImageGenerateHandler = async (req, res) => {
           mode: isAsyncGeminiRoute ? "async" : route.mode,
           model: requestBody.model,
           modelId: requestedImageModel?.id || null,
+          layers: route.modelFamily === "nano-banana-3" && requestBody.layers === true,
+          layerSurchargePerImage: getNanoBananaLayerSurchargePerImage(route, requestBody),
         });
       }
 
@@ -4102,6 +4201,8 @@ const legacyImageGenerateHandler = async (req, res) => {
         mode: shouldRunVisionaryInBackground ? "background" : isSyncLine ? "sync" : route.mode,
         model: requestBody.model,
         modelId: requestedImageModel?.id || null,
+        layers: route.modelFamily === "nano-banana-3" && requestBody.layers === true,
+        layerSurchargePerImage: getNanoBananaLayerSurchargePerImage(route, requestBody),
       });
     }
 
@@ -5465,7 +5566,7 @@ const upscaleImageHandler = async (req, res) => {
     });
     generationRecord = await buildGenerationRecordPayload({
       req, billingAccount, mediaType: "IMAGE", actionName: "upscale",
-      prompt: `高清放大 ${plan.factor}x · ${plan.engine.label}`,
+      prompt: `8K超清 ${plan.factor}x · ${plan.engine.label}`,
       modelId: plan.engine.id, modelName: plan.engine.label, route,
       quantity: 1, outputSize: `${plan.outputWidth}x${plan.outputHeight}`, uiMode, status: "PENDING",
       meta: { transport: route.transport, clientLiveTaskIds, chargeId: billingCharge?.chargeId || null },
@@ -5668,7 +5769,7 @@ const pollImageTaskAndSettle = async ({
   }
 
   const upstreamTaskId = decodedTask?.upstreamTaskId || normalizedTaskId;
-  if (isHiggsfieldImageRoute(route) || isMouxihubMidjourneyRoute(route) || isMetasoImageRoute(route)) {
+  if (isHiggsfieldImageRoute(route) || isMidjourneyImageRoute(route) || isMetasoImageRoute(route)) {
     throw Object.assign(new Error("Image task not found"), { status: 404 });
   }
   const localJob = getLocalImageJob(upstreamTaskId);
@@ -5966,6 +6067,8 @@ const legacyGeminiGenerateHandler = async (req, res) => {
       mode: route.mode,
       model: requestBody.model,
       modelId: requestedImageModel?.id || null,
+      layers: route.modelFamily === "nano-banana-3" && requestBody.layers === true,
+      layerSurchargePerImage: getNanoBananaLayerSurchargePerImage(route, requestBody),
     });
 
     generationRecord = await buildGenerationRecordPayload({
@@ -6135,18 +6238,18 @@ const executeLegacyImageHandler = async (job, body, context) => {
     await registerPendingTask(taskId, { routeId: route.id, accountId: billingAccount.accountId, chargeId: charge?.chargeId || null });
     return { task_id: taskId, status: "queued" };
   }
-  if (job.routeId === MOUXIHUB_MIDJOURNEY_ROUTE_ID) {
+  if (job.modelId === MIDJOURNEY_IMAGE_MODEL) {
     const route = await resolveImageRoute(job.routeId);
-    if (!isMouxihubMidjourneyRoute(route) || !isMidjourneyRouteReady(route)) throw new Error("官转特价线路未启用或配置不完整");
+    if (!isMidjourneyImageRoute(route) || !isMidjourneyRouteReady(route)) throw new Error("Midjourney 渠道未启用或配置不完整");
     const { payload, aspectRatio } = buildMidjourneyInput(body);
     const billingAccount = await requireBillingAccount(req);
+    const action = payload.base64Array.length ? "edit" : "generate";
     const charge = await reservePoints(billingAccount.accountId, route.pointCost, {
-      action: "generate", routeId: route.id, mode: route.mode, model: route.upstreamModel, modelId: job.modelId,
+      action, routeId: route.id, mode: route.mode, model: route.upstreamModel, modelId: job.modelId,
     });
-    const model = await getImageModelById(job.modelId);
     await buildGenerationRecordPayload({
-      req, billingAccount, actionName: "generate", route, modelId: job.modelId, modelName: model?.label || "Midjourney v8.2",
-      prompt: body.prompt, quantity: 4, aspectRatio, uiMode: body.uiMode,
+      req, billingAccount, actionName: action, route, modelId: job.modelId, modelName: "Midjourney V8.2",
+      prompt: body.prompt, quantity: 1, aspectRatio, uiMode: body.uiMode,
       meta: { transport: route.transport, routeMode: route.mode, clientLiveTaskIds: normalizeClientLiveTaskIds(body.clientLiveTaskIds || body.clientLiveTaskId) },
     });
     const upstreamId = await submitMidjourneyImage(buildRouteUrl(route, route.generatePath), getMidjourneyApiKey(route), payload, context.signal);
@@ -6190,7 +6293,7 @@ const imageJobService = createImageJobService({
     getHealth: () => imageJobAssets.getHealth(),
   }, logger,
   extractResultUrls: extractResultUrlsFromPayload,
-  forceKeepAsset: job => isHiggsfieldImageModel(job.modelId) || job.modelId === METASO_IMAGE_MODEL || job.routeId === MOUXIHUB_MIDJOURNEY_ROUTE_ID,
+  forceKeepAsset: job => isHiggsfieldImageModel(job.modelId) || [MIDJOURNEY_IMAGE_MODEL, METASO_IMAGE_MODEL].includes(job.modelId),
   execute: executeLegacyImageHandler,
   poll: async (job, context) => {
     if (job.modelId === METASO_IMAGE_MODEL) {
@@ -6199,12 +6302,11 @@ const imageJobService = createImageJobService({
     if (isHiggsfieldImageModel(job.modelId)) {
       return pollHiggsfieldImage(parseImageTaskToken(job.innerTaskId)?.upstreamTaskId, { signal: context.signal });
     }
-    if (job.routeId === MOUXIHUB_MIDJOURNEY_ROUTE_ID) {
+    if (job.modelId === MIDJOURNEY_IMAGE_MODEL) {
       const task = parseImageTaskToken(job.innerTaskId);
-      const route = task?.routeId === job.routeId && await resolveImageRoute(task.routeId, { includeInactive: true });
-      const key = route && getMidjourneyApiKey(route);
-      if (!key) return { status: "failed", error: "官转特价线路配置已失效" };
-      return pollMidjourneyImage(buildRouteUrl(route, route.taskPath, { taskId: task.upstreamTaskId }), key, context.signal);
+      const route = task && await resolveImageRoute(task.routeId, { includeInactive: true });
+      if (!isMidjourneyImageRoute(route) || !getMidjourneyApiKey(route)) return { status: "failed", error: "Midjourney 渠道配置已失效" };
+      return pollMidjourneyImage(buildRouteUrl(route, route.taskPath, { taskId: task.upstreamTaskId }), getMidjourneyApiKey(route), context.signal);
     }
     return pollImageTaskAndSettle({
       encodedTask: job.innerTaskId,
@@ -6267,16 +6369,19 @@ const validateImageJobRequest = async (req, endpoint, selection = null) => {
     });
     return user;
   }
-  if (isMouxihubMidjourneyRoute(route)) {
-    if (route.modelFamily !== MIDJOURNEY_MODEL_ID || model?.isActive === false ||
-      (body.modelId && body.modelId !== MIDJOURNEY_MODEL_ID) || (model && model.id !== MIDJOURNEY_MODEL_ID) ||
-      endpoint !== "/api/generate") {
-      throw Object.assign(new Error("所选线路仅支持 Midjourney 生图请求"), { status: 400 });
+  if (isMidjourneyImageRoute(route) || (model?.id || body.modelId) === MIDJOURNEY_IMAGE_MODEL) {
+    if (!isMidjourneyImageRoute(route) || route.modelFamily !== MIDJOURNEY_IMAGE_MODEL ||
+      model?.isActive === false || (body.modelId && body.modelId !== MIDJOURNEY_IMAGE_MODEL) ||
+      (model && model.id !== MIDJOURNEY_IMAGE_MODEL) || endpoint === "/api/gemini/generate") {
+      throw Object.assign(new Error("所选线路、接口与 Midjourney 模型不匹配"), { status: 400 });
     }
-    if (!isMidjourneyRouteReady(route)) throw Object.assign(new Error("官转特价线路尚未配置上游密钥"), { status: 503 });
-    const { aspectRatio } = buildMidjourneyInput(body);
+    if (!isMidjourneyRouteReady(route)) throw Object.assign(new Error("Midjourney 渠道尚未配置密钥或积分价格"), { status: 503 });
+    const input = buildMidjourneyInput(body);
+    if (endpoint === "/api/edit" && !input.payload.base64Array.length) throw Object.assign(new Error("图片编辑需要参考图"), { status: 400 });
     await requireBillingAccount(req);
-    Object.assign(body, { modelId: MIDJOURNEY_MODEL_ID, routeId: route.id, model: route.upstreamModel, aspect_ratio: aspectRatio, n: 1, storageMode: "stable" });
+    delete body.size;
+    delete body.image_size;
+    Object.assign(body, { modelId: MIDJOURNEY_IMAGE_MODEL, routeId: route.id, model: route.upstreamModel, aspect_ratio: input.aspectRatio, n: 1, storageMode: "stable" });
     return user;
   }
   if (isHiggsfieldImageRoute(route) || isHiggsfieldImageModel(model?.id || body.modelId)) {
@@ -6296,15 +6401,51 @@ const validateImageJobRequest = async (req, endpoint, selection = null) => {
     });
     return user;
   }
-  getGptImageAnimationFields(route, body);
-  if (isMidjourneyImageRoute(route)) {
-    if (endpoint === '/api/edit') throw Object.assign(new Error('Midjourney 参考图请使用生成接口，不支持局部编辑'), { status: 400 });
-    normalizeMidjourneyImageRequest(body);
-  }
   if (endpoint === '/api/edit' && !route.editPath && route.transport !== 'openai-image') throw Object.assign(new Error('所选线路不支持图片编辑'), { status: 400 });
   if (endpoint === "/api/gemini/generate" && !isGeminiNativeRoute(route)) throw Object.assign(new Error("Gemini 图片线路不支持当前请求"), { status: 400 });
   if (isGeminiNativeRoute(route)) {
     const countError = getGeminiSingleImageRequestError(body); if (countError) throw Object.assign(new Error(countError), { status: 400 });
+    if (model?.id === "nano-banana-3" || route.modelFamily === "nano-banana-3") {
+      const isRouteKRoute = String(route.line || '').toLowerCase() === 'routek';
+      const isMouxiOfficialRoute = String(route.line || '').toLowerCase() === 'mouxi-official';
+      const background = String(
+        body.image_background || body.background ||
+        body.generationConfig?.imageConfig?.background ||
+        body.generationConfig?.image_config?.background || "AUTO",
+      ).trim().toUpperCase();
+      const thinkingLevel = String(
+        body.thinking_level ||
+        body.generationConfig?.thinkingConfig?.thinkingLevel ||
+        body.generationConfig?.thinking_config?.thinking_level || "MEDIUM",
+      ).trim().toUpperCase();
+      const requestedSize = String(
+        body.image_size || body.imageSize || body.size ||
+        body.generationConfig?.imageConfig?.imageSize ||
+        body.generationConfig?.image_config?.image_size || "1K",
+      ).trim().toUpperCase();
+      const parts = body.contents?.[0]?.parts;
+      const hasReference = Boolean(body.image || (Array.isArray(body.images) && body.images.some(Boolean))) ||
+        (Array.isArray(parts) && parts.some((part) =>
+          Boolean(part?.inlineData?.data || part?.inline_data?.data || part?.fileData?.fileUri || part?.file_data?.file_uri),
+        ));
+      if (!["AUTO", "OPAQUE", "TRANSPARENT"].includes(background)) {
+        throw Object.assign(new Error("背景模式必须为 AUTO、OPAQUE 或 TRANSPARENT"), { status: 400 });
+      }
+      const allowedThinkingLevels = isRouteKRoute ? ["MINIMAL", "MEDIUM", "HIGH"] : ["LOW", "MEDIUM", "HIGH"];
+      if (!allowedThinkingLevels.includes(thinkingLevel)) {
+        const choices = allowedThinkingLevels.join("、");
+        throw Object.assign(new Error(`推理强度必须为 ${choices}`), { status: 400 });
+      }
+      if (!isRouteKRoute && !isMouxiOfficialRoute && thinkingLevel === "LOW" && background !== "AUTO") {
+        throw Object.assign(new Error("LOW 推理强度仅支持 AUTO 背景"), { status: 400 });
+      }
+      if (body.layers === true && !hasReference) {
+        throw Object.assign(new Error("分层输出需要至少一张参考图"), { status: 400 });
+      }
+      if (body.layers === true && requestedSize === "8K") {
+        throw Object.assign(new Error("8K 不支持分层输出"), { status: 400 });
+      }
+    }
   }
   if (model?.id?.toLowerCase().startsWith("seedream-")) { const error = getSeedreamSizeError(body); if (error) throw Object.assign(new Error(error), { status: 400 }); }
   if (endpoint === "/api/edit" && !(typeof body.image === "string" && body.image.trim()) && !(Array.isArray(body.images) && body.images.some(value => typeof value === "string" && value.trim()))) throw Object.assign(new Error("图片编辑需要参考图"), { status: 400 });
@@ -6327,8 +6468,9 @@ const imageRouteAdapter = (endpoint, legacy) => async (req, res) => {
     if (req.body.asyncTask !== true) {
       const model = await resolveRequestedImageModel(req.body);
       const route = await resolveImageRoute(req.body.routeId, { routeFamily: model?.routeFamily });
-      if (!isHiggsfieldImageRoute(route) && !isHiggsfieldImageModel(model?.id || req.body.modelId) && !isMouxihubMidjourneyRoute(route) &&
-        !isMetasoImageRoute(route) && (model?.id || req.body.modelId) !== METASO_IMAGE_MODEL) return legacy(req, res);
+      if (!isHiggsfieldImageRoute(route) && !isHiggsfieldImageModel(model?.id || req.body.modelId) &&
+        !isMidjourneyImageRoute(route) && !isMetasoImageRoute(route) &&
+        ![MIDJOURNEY_IMAGE_MODEL, METASO_IMAGE_MODEL].includes(model?.id || req.body.modelId)) return legacy(req, res);
       selection = { model, route };
       req.body.clientRequestId ||= req.body.client_request_id || crypto.randomUUID();
     }
@@ -6363,7 +6505,7 @@ app.post("/api/upscale", generateLimiter, async (req, res) => {
       return res.status(415).json({ error: "请求必须使用 application/json", code: "UPSCALE_JSON_REQUIRED" });
     }
     if (!upscaleService.isUpscaleConfigured()) {
-      return res.status(503).json({ error: "高清放大暂未开通，请联系管理员", code: "UPSCALE_NOT_CONFIGURED" });
+      return res.status(503).json({ error: "8K超清暂未开通，请联系管理员", code: "UPSCALE_NOT_CONFIGURED" });
     }
     const user = await requireAuthUser(req);
     // Refuse early with a clear reason instead of queueing a job that is bound to fail.
@@ -6378,7 +6520,7 @@ app.post("/api/upscale", generateLimiter, async (req, res) => {
       factor: plan.factor,
       format: plan.format,
       // Fields the job list shows; the image itself stays in the stored request.
-      prompt: `高清放大 ${plan.factor}x · ${plan.engine.label}`,
+      prompt: `8K超清 ${plan.factor}x · ${plan.engine.label}`,
       modelId: plan.engine.id,
       model: plan.engine.label,
       routeId: `upscale-${plan.engine.id}`,

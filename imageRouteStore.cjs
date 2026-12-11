@@ -12,10 +12,11 @@ const {
   withTransaction,
 } = require("./db.cjs");
 
+const { MODEL_ID: MIDJOURNEY_IMAGE_MODEL, TRANSPORT: MIDJOURNEY_IMAGE_TRANSPORT, isMidjourneyImageRoute, isMidjourneyRouteReady } = require("./midjourneyImageApi.cjs");
 const { MODEL_ID: METASO_MODEL, UPSTREAM_MODEL: METASO_UPSTREAM_MODEL, TRANSPORT: METASO_TRANSPORT,
   ORIGIN: METASO_ORIGIN, GENERATE_PATH: METASO_GENERATE_PATH, TASK_PATH: METASO_TASK_PATH,
   API_KEY_ENV: METASO_API_KEY_ENV, hasMetasoImageKey, isMetasoImageRoute, isMetasoRouteReady } = require("./metasoImageApi.cjs");
-const VALID_TRANSPORTS = new Set(["openai-image", "gemini-native", "higgsfield-image", METASO_TRANSPORT]);
+const VALID_TRANSPORTS = new Set(["openai-image", "gemini-native", "higgsfield-image", MIDJOURNEY_IMAGE_TRANSPORT, METASO_TRANSPORT]);
 const VALID_MODES = new Set(["async", "sync"]);
 const DEFAULT_SUPPORTED_QUALITIES = ["auto", "low", "medium", "high", "xhigh", "max"];
 const VALID_SUPPORTED_QUALITIES = new Set([...DEFAULT_SUPPORTED_QUALITIES, '0.25', '0.5', '1', '2']);
@@ -282,10 +283,11 @@ const mapRowToRoute = (row, { includeSecrets = false } = {}) =>
     useRequestModel: parseBoolean(row.use_request_model, false),
     allowUserApiKeyWithoutLogin: parseBoolean(row.allow_user_api_key_without_login, false),
     apiKeyEnv: row.transport === METASO_TRANSPORT ? METASO_API_KEY_ENV : trimToString(row.api_key_env || ""),
-    pointCost: parsePoint(row.point_cost, 0),
+    pointCost: parsePoint(row.point_cost, 0) || (row.transport === MIDJOURNEY_IMAGE_TRANSPORT
+      ? parsePoint(process.env.MOUXIHUB_MIDJOURNEY_POINT_COST, 0) : 0),
     sizeOverrides: getMergedSizeOverrides(row),
     supportedQualities: getMergedSupportedQualities(row),
-    resultKind: isMouxihubMidjourneyRoute({ id: row.route_id }) ? "inline" : normalizeResultKind(row.result_kind, row.base_url),
+    resultKind: row.transport === MIDJOURNEY_IMAGE_TRANSPORT ? "inline" : normalizeResultKind(row.result_kind, row.base_url),
     sortOrder: parseInteger(row.sort_order, 0),
     isActive: parseBoolean(row.is_active, true),
     isDefaultRoute: parseBoolean(row.is_default_route, false),
@@ -639,7 +641,8 @@ const getImageRouteById = async (
 
 const getImageRoutePricing = async () => {
   const catalog = await getImageRouteCatalog();
-  return catalog.routes.filter(route => !isMouxihubMidjourneyRoute(route) || isMidjourneyRouteReady(route))
+  return catalog.routes
+    .filter(route => !isMidjourneyImageRoute(route) || isMidjourneyRouteReady(route))
     .filter(route => !isMetasoImageRoute(route) || isMetasoRouteReady(route)).map((route) => ({
     routeId: route.id,
     label: route.label,
@@ -700,7 +703,7 @@ const validateRoutePayload = (input = {}, { partial = false } = {}) => {
   if (!partial || Object.prototype.hasOwnProperty.call(input, "transport")) {
     const transport = trimToString(input.transport || "openai-image");
     if (!VALID_TRANSPORTS.has(transport)) {
-      throw new Error("Transport must be openai-image or gemini-native");
+      throw new Error(`Transport must be one of: ${[...VALID_TRANSPORTS].join(", ")}`);
     }
     next.transport = transport;
   }
@@ -854,6 +857,14 @@ const validateResolvedRouteConfig = (payload) => {
     mode !== "async" || !["higgsfield-soul-2", "higgsfield-soul-cinema"].includes(payload.model_family)
   )) {
     throw new Error("Higgsfield image routes require an asynchronous Soul model");
+  }
+
+  if (transport === MIDJOURNEY_IMAGE_TRANSPORT && (
+    mode !== "async" || payload.model_family !== MIDJOURNEY_IMAGE_MODEL ||
+    payload.base_url !== "https://api.mouxihub.com" || generatePath !== "/mj-fast/mj/submit/imagine" ||
+    taskPath !== "/mj-fast/mj/task/{taskId}/fetch" || Object.keys(sizeOverrides).length
+  )) {
+    throw new Error("Midjourney requires the Mouxihub Fast Imagine and task fetch routes in async mode");
   }
 
   if ((transport === METASO_TRANSPORT || payload.model_family === METASO_MODEL) && (

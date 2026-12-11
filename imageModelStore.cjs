@@ -265,7 +265,7 @@ const ensureImageModelSchema = async () => {
             if (row) await insertImageModelRow(connection, row, nowDb, { ignoreConflict: true });
           },
         });
-        for (const modelId of ["higgsfield-soul-2", "higgsfield-soul-cinema", "minimax-h3-image", "gemini-nano-banana-3"]) {
+        for (const modelId of ["higgsfield-soul-2", "higgsfield-soul-cinema", "midjourney-v8.2", "minimax-h3-image"]) {
           await initializeCatalogOnce(connection, {
             catalogName: `image-models-${modelId}`,
             countSql: `SELECT COUNT(*) AS total FROM image_models WHERE model_id = '${modelId}'`,
@@ -274,20 +274,6 @@ const ensureImageModelSchema = async () => {
               if (row) await insertImageModelRow(connection, row, nowDb, { ignoreConflict: true });
             },
           });
-        }
-        const [nanoBanana3Rows] = await connection.execute(
-          "SELECT size_options_json AS sizeOptions FROM image_models WHERE model_id = ? LIMIT 1",
-          ["gemini-nano-banana-3"],
-        );
-        if (nanoBanana3Rows?.[0]) {
-          const currentOptions = trimToString(nanoBanana3Rows[0].sizeOptions);
-          const migratedOptions = appendSizeOption(currentOptions, "8k");
-          if (migratedOptions !== currentOptions) {
-            await connection.execute(
-              "UPDATE image_models SET size_options_json = ?, updated_at = ? WHERE model_id = ?",
-              [migratedOptions, toDbDateTime(), "gemini-nano-banana-3"],
-            );
-          }
         }
       });
     })();

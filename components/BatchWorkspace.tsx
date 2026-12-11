@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Copy, Download, FileSpreadsheet, ImagePlus, LoaderCircle, MapPin, Pause, Play, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { ensureImageModelCatalogLoaded, getHiggsfieldImageOptions, getImageModelOptions, getImageModelSizeOptions, getImageModelById } from '../src/config/imageModels';
-import { ensureImageRouteCatalogLoaded, getImageRouteById, getImageRoutesByModelFamily, getImageRoutePointCost, MOUXIHUB_MIDJOURNEY_ROUTE_ID } from '../src/config/imageRoutes';
+import { ensureImageRouteCatalogLoaded, getImageRouteById, getImageRoutesByModelFamily, getImageRoutePointCost } from '../src/config/imageRoutes';
 import { assetStorage } from '../src/services/assetStorage';
 import { parseExcelPreview, parsePromptFile } from '../src/utils/fileParser';
 import type { BatchGenerationRecord, BatchGenerationSettings, BatchInputGroup, BatchMode, BatchTaskStatus } from '../src/services/batchGenerationTypes';
@@ -70,10 +70,19 @@ export const BatchWorkspace: React.FC<{
     model.isActive !== false && (!selected || controller.getBatchRoutes(selected.mode, model.id, false).length > 0),
   );
   const model = getImageModelById(selected?.settings.modelId);
-  const aspectRatios = (model.id === 'minimax-h3-image' ? model.extraAspectRatios : getHiggsfieldImageOptions(model.id)?.aspectRatios) || ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'];
+  const isNanoBanana3 = model.id === 'nano-banana-3';
+  const canLayerAllEnabledGroups = Boolean(selected && selected.mode === 'i2i' && selected.groups.some((group) => group.enabled) &&
+    selected.groups.filter((group) => group.enabled).every((group) => group.referenceAssetIds.length > 0));
+  const aspectRatios = model.id === 'minimax-h3-image' ? model.extraAspectRatios || []
+    : getHiggsfieldImageOptions(model.id)?.aspectRatios || ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'];
   const routes = selected ? controller.getBatchRoutes(selected.mode, selected.settings.modelId, false) : [];
   const route = routes.find((item) => item.id === selected?.settings.routeId) || routes[0];
-  const quantityUnit = route?.id === MOUXIHUB_MIDJOURNEY_ROUTE_ID ? '组' : '张';
+  const isRouteKNanoBanana3 = isNanoBanana3 && route?.line === 'routek';
+  const thinkingLevelOptions = isRouteKNanoBanana3 ? ['MINIMAL', 'MEDIUM', 'HIGH'] : ['LOW', 'MEDIUM', 'HIGH'];
+  const selectedThinkingLevel = thinkingLevelOptions.includes(String(selected?.settings.nanoBananaThinkingLevel || '').toUpperCase())
+    ? String(selected?.settings.nanoBananaThinkingLevel).toUpperCase()
+    : 'MEDIUM';
+  const quantityUnit = route?.transport === 'midjourney-proxy' ? '组' : '张';
   const sizes = selected ? controller.getBatchSizes(selected.settings.modelId, route) : [];
   const inputGroups = selected?.groups || [];
   const taskByGroup = useMemo(() => {
@@ -86,8 +95,13 @@ export const BatchWorkspace: React.FC<{
   const successful = selected?.tasks.reduce((count, task) => count + (task.status === 'succeeded' ? task.resultUrls?.length || 1 : 0), 0) || 0;
   const hasCost = Boolean(route && (typeof route.pointCost === 'number' || Object.values(route.sizeOverrides || {}).some((item) => typeof item.pointCost === 'number')));
   const estimatedCost = selected && route && hasCost
-    ? getImageRoutePointCost(route, selected.settings.imageSize) * selected.tasks.length
+    ? getImageRoutePointCost(route, selected.settings.imageSize, {
+      layers: selected.settings.nanoBananaLayers === true,
+    }) * selected.tasks.length
     : null;
+  const layerSurchargeLabel = route?.line === 'directapi' && selected?.settings.nanoBananaLayers && selected.settings.imageSize.toLowerCase() !== '8k'
+    ? '（含分层 +3 点/张）'
+    : '';
   const editable = selected?.status === 'draft' && !controller.activeBatchId;
 
   useEffect(() => {
@@ -128,14 +142,38 @@ export const BatchWorkspace: React.FC<{
   const changeModel = (modelId: string) => {
     if (!selected) return;
     const nextRoute = controller.getBatchRoutes(selected.mode, modelId, false)[0];
-    const providerRatios = modelId === 'minimax-h3-image' ? getImageModelById(modelId).extraAspectRatios : getHiggsfieldImageOptions(modelId)?.aspectRatios;
+    const providerOptions = getHiggsfieldImageOptions(modelId);
     patchSettings({
       modelId,
       routeId: nextRoute?.id || '',
       imageSize: controller.getBatchSizes(modelId, nextRoute)[0] || getImageModelSizeOptions(modelId)[0] || '1k',
-      ...(providerRatios && !providerRatios.includes(selected.settings.aspectRatio) ? { aspectRatio: '1:1' } : {}),
+      nanoBananaLayers: modelId === 'nano-banana-3' ? selected.settings.nanoBananaLayers : false,
+      ...(providerOptions && !providerOptions.aspectRatios.includes(selected.settings.aspectRatio) ? { aspectRatio: '1:1' } : {}),
     });
   };
+
+  const changeBatchSize = (imageSize: string) => {
+    patchSettings({ imageSize, ...(imageSize.toLowerCase() === '8k' ? { nanoBananaLayers: false } : {}) });
+  };
+
+  const nanoBananaLayerOptions = isNanoBanana3 ? (
+    <>
+      <select aria-label="背景模式" value={selected?.settings.nanoBananaBackground || 'AUTO'} disabled={!editable} onChange={(event) => patchSettings({ nanoBananaBackground: event.target.value as BatchGenerationSettings['nanoBananaBackground'] })} className="h-9 min-w-0 rounded-md border border-white/10 bg-[#18191b] px-2 text-xs">
+        <option value="AUTO">自动背景</option><option value="OPAQUE">不透明</option><option value="TRANSPARENT">透明</option>
+      </select>
+      <select aria-label="推理强度" value={selectedThinkingLevel} disabled={!editable} onChange={(event) => patchSettings({ nanoBananaThinkingLevel: event.target.value as BatchGenerationSettings['nanoBananaThinkingLevel'] })} className="h-9 min-w-0 rounded-md border border-white/10 bg-[#18191b] px-2 text-xs">
+        {thinkingLevelOptions.map((level) => <option key={level} value={level}>{level}</option>)}
+      </select>
+      <label className="flex h-9 items-center gap-2 text-xs text-zinc-300">
+        <input type="checkbox" aria-label="网页搜索" checked={selected?.settings.nanoBananaWebSearch === true} disabled={!editable} onChange={(event) => patchSettings({ nanoBananaWebSearch: event.target.checked })} className="h-4 w-4 accent-emerald-500" />
+        网页搜索
+      </label>
+      <label className="flex h-9 items-center gap-2 text-xs text-zinc-300">
+        <input type="checkbox" aria-label="分层输出" checked={selected?.settings.nanoBananaLayers === true} disabled={!editable || !canLayerAllEnabledGroups || selected?.settings.imageSize.toLowerCase() === '8k'} onChange={(event) => patchSettings({ nanoBananaLayers: event.target.checked })} className="h-4 w-4 accent-emerald-500" />
+        分层输出
+      </label>
+    </>
+  ) : null;
 
   const addBatch = async (mode: BatchMode) => {
     try {
@@ -291,7 +329,8 @@ export const BatchWorkspace: React.FC<{
                     {routes.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
                   </select>
                   <select aria-label="画幅" value={selected.settings.aspectRatio} disabled={!editable} onChange={(event) => patchSettings({ aspectRatio: event.target.value })} className="h-9 rounded-md border border-white/10 bg-[#18191b] px-2 text-xs">{aspectRatios.map((value) => <option key={value}>{value}</option>)}</select>
-                  <select aria-label="输出尺寸" value={selected.settings.imageSize} disabled={!editable} onChange={(event) => patchSettings({ imageSize: event.target.value })} className="h-9 rounded-md border border-white/10 bg-[#18191b] px-2 text-xs">{(sizes.length ? sizes : [selected.settings.imageSize]).map((value) => <option key={value}>{value}</option>)}</select>
+                  <select aria-label="输出尺寸" value={selected.settings.imageSize} disabled={!editable} onChange={(event) => changeBatchSize(event.target.value)} className="h-9 rounded-md border border-white/10 bg-[#18191b] px-2 text-xs">{(sizes.length ? sizes : [selected.settings.imageSize]).map((value) => <option key={value}>{value}</option>)}</select>
+                  {nanoBananaLayerOptions}
                   <select aria-label="并发任务数" value={selected.settings.concurrency} disabled={!editable} onChange={(event) => patchSettings({ concurrency: Number(event.target.value) as 1 | 3 | 6 })} className="h-9 rounded-md border border-white/10 bg-[#18191b] px-2 text-xs">{[1, 3, 6].map((value) => <option key={value} value={value}>并发 {value}</option>)}</select>
                   <select aria-label={`每项默认${quantityUnit}数`} value={selected.settings.outputCount} disabled={!editable} onChange={(event) => patchSettings({ outputCount: Number(event.target.value) })} className="h-9 rounded-md border border-white/10 bg-[#18191b] px-2 text-xs">{Array.from({ length: MAX_BATCH_OUTPUT_COUNT }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1} {quantityUnit} / 项</option>)}</select>
                   <label className="flex h-9 items-center gap-2 text-xs text-zinc-300"><input type="checkbox" checked={selected.settings.autoDownload} disabled={!editable} onChange={(event) => patchSettings({ autoDownload: event.target.checked })} className="h-4 w-4 accent-emerald-500" />成功后自动下载</label>
@@ -337,7 +376,7 @@ export const BatchWorkspace: React.FC<{
             </>
           )}
           {error && <div className="flex items-center justify-between border-t border-rose-500/20 bg-rose-500/5 px-4 py-2 text-xs text-rose-300"><span>{error}</span><button onClick={() => setError('')} aria-label="关闭错误提示"><X size={14} /></button></div>}
-          <footer className="flex min-h-11 items-center gap-2 border-t border-white/10 px-4 text-[11px] text-zinc-500"><span>{selected?.tasks.length || 0} 个任务</span><span>·</span><span>{successful} 张完成</span><span className="ml-auto text-zinc-400 lg:hidden">预计 {estimatedCost === null ? '暂不可估算' : `${estimatedCost} 积分`}</span>{controller.activeBatchId && <span className="flex items-center gap-1 text-cyan-300"><LoaderCircle size={13} className="animate-spin" />批次仍在运行</span>}</footer>
+          <footer className="flex min-h-11 items-center gap-2 border-t border-white/10 px-4 text-[11px] text-zinc-500"><span>{selected?.tasks.length || 0} 个任务</span><span>·</span><span>{successful} 张完成</span><span className="ml-auto text-zinc-400 lg:hidden">预计 {estimatedCost === null ? '暂不可估算' : `${estimatedCost} 积分${layerSurchargeLabel}`}</span>{controller.activeBatchId && <span className="flex items-center gap-1 text-cyan-300"><LoaderCircle size={13} className="animate-spin" />批次仍在运行</span>}</footer>
         </main>
 
         <aside className="hidden min-h-0 flex-col border-l border-white/10 lg:flex">
@@ -347,12 +386,13 @@ export const BatchWorkspace: React.FC<{
             <label className="mb-5 block"><span className="mb-2 block text-[11px] font-medium text-zinc-500">线路</span><select value={selected.settings.routeId} disabled={!editable} onChange={(event) => void controller.updateSettings(selected.id, { routeId: event.target.value, imageSize: controller.getBatchSizes(selected.settings.modelId, routes.find((item) => item.id === event.target.value))[0] || selected.settings.imageSize })} className="h-10 w-full rounded-md border border-white/10 bg-[#18191b] px-3 text-sm outline-none focus:border-emerald-500/70 disabled:opacity-50">{routes.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
             <div className="mb-5 grid grid-cols-2 gap-3">
               <label><span className="mb-2 block text-[11px] font-medium text-zinc-500">画幅</span><select value={selected.settings.aspectRatio} disabled={!editable} onChange={(event) => patchSettings({ aspectRatio: event.target.value })} className="h-9 w-full rounded-md border border-white/10 bg-[#18191b] px-2 text-xs">{aspectRatios.map((value) => <option key={value}>{value}</option>)}</select></label>
-              <label><span className="mb-2 block text-[11px] font-medium text-zinc-500">输出尺寸</span><select value={selected.settings.imageSize} disabled={!editable} onChange={(event) => patchSettings({ imageSize: event.target.value })} className="h-9 w-full rounded-md border border-white/10 bg-[#18191b] px-2 text-xs">{(sizes.length ? sizes : [selected.settings.imageSize]).map((value) => <option key={value}>{value}</option>)}</select></label>
+              <label><span className="mb-2 block text-[11px] font-medium text-zinc-500">输出尺寸</span><select value={selected.settings.imageSize} disabled={!editable} onChange={(event) => changeBatchSize(event.target.value)} className="h-9 w-full rounded-md border border-white/10 bg-[#18191b] px-2 text-xs">{(sizes.length ? sizes : [selected.settings.imageSize]).map((value) => <option key={value}>{value}</option>)}</select></label>
+              {nanoBananaLayerOptions}
               <label><span className="mb-2 block text-[11px] font-medium text-zinc-500">每项默认{quantityUnit}数</span><select value={selected.settings.outputCount} disabled={!editable} onChange={(event) => patchSettings({ outputCount: Number(event.target.value) })} className="h-9 w-full rounded-md border border-white/10 bg-[#18191b] px-2 text-xs">{Array.from({ length: MAX_BATCH_OUTPUT_COUNT }, (_, index) => <option key={index + 1}>{index + 1}</option>)}</select></label>
             </div>
             <label className="mb-5 block"><span className="mb-2 block text-[11px] font-medium text-zinc-500">并发任务数</span><div className="flex rounded-md border border-white/10 p-1">{([1, 3, 6] as const).map((value) => <button key={value} onClick={() => patchSettings({ concurrency: value })} disabled={!editable} className={`h-8 flex-1 rounded text-xs ${selected.settings.concurrency === value ? 'bg-white/10 text-white' : 'text-zinc-500'} disabled:opacity-50`}>{value}</button>)}</div></label>
             <label className="mb-5 flex items-center gap-3 text-xs text-zinc-300"><input type="checkbox" checked={selected.settings.autoDownload} disabled={!editable} onChange={(event) => patchSettings({ autoDownload: event.target.checked })} className="h-4 w-4 accent-emerald-500" />成功后自动下载</label>
-            <div className="border-t border-white/10 pt-4"><div className="flex justify-between text-xs text-zinc-400"><span>预计消耗</span><span className="font-medium text-zinc-200">{estimatedCost === null ? '暂不可估算' : `${estimatedCost} 积分`}</span></div><div className="mt-2 text-[11px] text-zinc-600">{selected.tasks.length} 个输出任务 · {model?.label || selected.settings.modelId}</div></div>
+            <div className="border-t border-white/10 pt-4"><div className="flex justify-between text-xs text-zinc-400"><span>预计消耗</span><span className="font-medium text-zinc-200">{estimatedCost === null ? '暂不可估算' : `${estimatedCost} 积分${layerSurchargeLabel}`}</span></div><div className="mt-2 text-[11px] text-zinc-600">{selected.tasks.length} 个输出任务 · {model?.label || selected.settings.modelId}</div></div>
           </div> : null}
         </aside>
       </div>

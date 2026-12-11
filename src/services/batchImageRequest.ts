@@ -25,6 +25,10 @@ export interface BatchImageRequestInput {
   aspectRatio: string;
   imageSize: string;
   references: string[];
+  background?: 'AUTO' | 'OPAQUE' | 'TRANSPARENT';
+  webSearch?: boolean;
+  thinkingLevel?: 'LOW' | 'MINIMAL' | 'MEDIUM' | 'HIGH';
+  layers?: boolean;
 }
 
 export interface BatchImageRequest {
@@ -69,10 +73,28 @@ const modelNameForRequest = (input: BatchImageRequestInput) =>
 
 const buildGeminiRequest = (input: BatchImageRequestInput): BatchImageRequest => {
   const imageSize = normalizeGeminiSize(input.imageSize);
+  const isNanoBanana3 = input.modelId === 'nano-banana-3';
+  const isRouteK = isNanoBanana3 && input.route.line === 'routek';
+  const thinkingLevelOptions = isRouteK ? ['MINIMAL', 'MEDIUM', 'HIGH'] : ['LOW', 'MEDIUM', 'HIGH'];
+  const thinkingLevel = thinkingLevelOptions.includes(String(input.thinkingLevel || '').toUpperCase())
+    ? String(input.thinkingLevel).toUpperCase()
+    : 'MEDIUM';
+  if (isNanoBanana3 && input.layers && input.references.length === 0) {
+    throw new Error('分层输出需要至少一张参考图');
+  }
+  if (isNanoBanana3 && input.layers && imageSize === '8K') {
+    throw new Error('8K 不支持分层输出');
+  }
   const parts = [
     { text: input.prompt },
     ...input.references.map((reference) => ({ inlineData: parseReferenceDataUrl(reference) })),
   ];
+  const imageConfig: Record<string, string> = { aspectRatio: input.aspectRatio, imageSize };
+  const generationConfig: Record<string, any> = { imageConfig, candidateCount: 1 };
+  if (isNanoBanana3 && input.background) imageConfig.background = input.background;
+  if (isNanoBanana3) {
+    generationConfig.thinkingConfig = { thinkingLevel };
+  }
 
   return {
     endpoint: 'gemini',
@@ -83,13 +105,14 @@ const buildGeminiRequest = (input: BatchImageRequestInput): BatchImageRequest =>
       prompt: input.prompt,
       aspect_ratio: input.aspectRatio,
       image_size: imageSize,
-      strict_native_config: true,
+      ...(isNanoBanana3 && input.background ? { image_background: input.background } : {}),
+      ...(isNanoBanana3 && input.webSearch ? { google_search: true } : {}),
+      ...(isNanoBanana3 ? { thinking_level: thinkingLevel } : {}),
+      ...(isNanoBanana3 && input.layers ? { layers: true } : {}),
+      ...(isNanoBanana3 ? { strict_native_config: true, output_format: 'IMAGE_ONLY' } : {}),
       n: 1,
       contents: [{ role: 'user', parts }],
-      generationConfig: {
-        imageConfig: { aspectRatio: input.aspectRatio, imageSize },
-        candidateCount: 1,
-      },
+      generationConfig,
     },
   };
 };
@@ -113,38 +136,15 @@ export function buildBatchImageRequest(input: BatchImageRequestInput): BatchImag
 
   if (isGeminiNativeImageRoute(input.route)) return buildGeminiRequest(input);
 
-  if (input.route.id === MOUXIHUB_MIDJOURNEY_ROUTE_ID) {
-    return {
-      endpoint: 'generate',
-      payload: {
-        model: modelNameForRequest(input), modelId: input.modelId, routeId: input.route.id,
-        prompt: input.prompt, aspect_ratio: input.aspectRatio, n: 1,
-        ...(input.references.length ? { images: input.references } : {}),
-      },
-    };
-  }
-
-  if (input.route.transport === 'metaso-image') {
-    if (input.references.length > 3) throw new Error('MiniMax H3 每次最多使用三张参考图');
-    return {
-      endpoint: input.mode === 'i2i' ? 'edit' : 'generate',
-      payload: {
-        model: modelNameForRequest(input),
-        modelId: input.modelId,
-        routeId: input.route.id,
-        prompt: input.prompt,
-        image_size: input.imageSize,
-        aspect_ratio: input.aspectRatio,
-        n: 1,
-        ...(input.mode === 'i2i' ? { images: input.references } : {}),
-      },
-    };
-  }
-
-  if (input.route.transport === 'higgsfield-image') {
+  if (['higgsfield-image', 'midjourney-proxy', 'metaso-image'].includes(input.route.transport)) {
     const editing = input.mode === 'i2i';
-    if (editing && !input.route.editPath) throw new Error('当前 Higgsfield 模型不支持参考图');
-    if (editing && input.references.length !== 1) throw new Error('Higgsfield Soul 2.0 每次仅支持一张参考图');
+    if (editing && input.route.transport === 'higgsfield-image') {
+      if (!input.route.editPath) throw new Error('当前 Higgsfield 模型不支持参考图');
+      if (input.references.length !== 1) throw new Error('Higgsfield Soul 2.0 每次仅支持一张参考图');
+    }
+    if (input.route.transport === 'metaso-image' && input.references.length > 3) {
+      throw new Error('MiniMax H3 每次最多使用三张参考图');
+    }
     return {
       endpoint: editing ? 'edit' : 'generate',
       payload: {
@@ -152,7 +152,7 @@ export function buildBatchImageRequest(input: BatchImageRequestInput): BatchImag
         modelId: input.modelId,
         routeId: input.route.id,
         prompt: input.prompt,
-        image_size: imageSizeForRoute(input),
+        image_size: input.route.transport === 'metaso-image' ? input.imageSize : imageSizeForRoute(input),
         aspect_ratio: input.aspectRatio,
         n: 1,
         ...(editing ? { images: input.references } : {}),

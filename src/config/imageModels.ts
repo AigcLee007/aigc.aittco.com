@@ -44,7 +44,7 @@ export interface ImageModelCatalogShape {
   models: ImageModelConfig[];
 }
 
-const GPT_IMAGE_COMPATIBLE_PATTERN = /^gpt-image-2(?:$|-|\.[56](?:-|$))/i;
+const GPT_IMAGE_COMPATIBLE_PATTERN = /^gpt-image-2(?:$|-|\.(?:5|6)(?:-|$))/i;
 
 export const isGptImageCompatibleModel = (value: unknown): boolean => {
   const normalized = String(value || '').trim().toLowerCase();
@@ -127,7 +127,10 @@ const normalizeCatalog = (
   };
 };
 
-const staticCatalogState = normalizeCatalog({ ...imageModelCatalog, models: (imageModelCatalog.models as ImageModelConfig[]).filter(model => model.id !== 'minimax-h3-image') });
+const staticCatalogState = normalizeCatalog({
+  ...(imageModelCatalog as ImageModelCatalogShape),
+  models: (imageModelCatalog.models as ImageModelConfig[]).filter(model => !['midjourney-v8.2', 'minimax-h3-image'].includes(model.id)),
+});
 let catalogState = staticCatalogState;
 let hasReceivedServerCatalog = false;
 let pendingLoad: Promise<ImageModelCatalogShape> | null = null;

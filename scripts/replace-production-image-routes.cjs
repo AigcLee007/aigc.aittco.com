@@ -4,7 +4,7 @@ const path = require("node:path");
 const { closePool, getPool, isMySqlConfigured, withTransaction } = require("../db.cjs");
 
 const CONFIG_PATH = path.join(__dirname, "../config/production-image-routes.json");
-const REQUIRED_ROUTE_COUNT = 37;
+const REQUIRED_ROUTE_COUNT = 30;
 const ACTIVE_JOB_STATES = ["queued", "running"];
 
 const validateRouteConfig = (catalog) => {
@@ -129,8 +129,7 @@ const main = async () => {
       SELECT COUNT(*) AS total, COUNT(DISTINCT model_family) AS families,
         SUM(is_default_route) AS defaults FROM image_routes
     `);
-    const familyCount = new Set(catalog.routes.map((route) => route.modelFamily)).size;
-    if (Number(counts[0]?.total) !== REQUIRED_ROUTE_COUNT || Number(counts[0]?.defaults) !== familyCount) {
+    if (Number(counts[0]?.total) !== REQUIRED_ROUTE_COUNT || Number(counts[0]?.defaults) !== 7) {
       throw new Error("Post-import route count/default validation failed; transaction rolled back");
     }
   });

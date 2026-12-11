@@ -14,22 +14,45 @@ import { recoverCanvasResult } from '../services/canvasResultIdentity';
 import { fetchGenerationRecords } from '../services/generationRecordService';
 import { canvasHistoryPreviewUpdates, isRetainedPreview } from '../services/canvasHistoryPreviews';
 import { canvasGenerationInfoUpdates, sanitizeGenerationInfo } from '../services/imageGenerationInfo';
-import { MOUXIHUB_MIDJOURNEY_ROUTE_ID } from '../config/imageRoutes';
 import { findCanvasFreePositions } from '../utils/canvasPlacement';
 import type { NodeData } from '../../types';
 
-function expandMidjourneyResults(anchor: NodeData, urls: string[], taskId: string) {
+function addMidjourneyResultNodes(anchor: NodeData, urls: string[], taskId: string) {
   const state = useCanvasStore.getState();
   if (!state.nodes.some(node => node.id === anchor.id && node.loading)) return [];
-  const missing = urls.slice(1).map((url, index) => ({ url, slot: index + 1, id: `${anchor.id}-midjourney-${index + 1}` }))
-    .filter(({ id }) => !state.nodes.some(node => node.id === id));
+  const missing = urls.flatMap((url, index) => {
+    if (index === 0) return [];
+    const id = `${anchor.id}-midjourney-${index}`;
+    return state.nodes.some(node => node.id === id) ? [] : [{ id, url, index }];
+  });
   if (!missing.length) return [];
   const { width, height } = anchor;
   const positions = findCanvasFreePositions(state.nodes, missing.map(() => ({ width, height })), anchor);
-  return missing.map(({ id, slot, url }, index) => {
+  return missing.map(({ id, index, url }, position) => {
     const node: NodeData = {
-      ...anchor, ...positions[index], id, taskId, src: '', assetId: undefined, thumbnailSrc: undefined,
-      generationResultIndex: slot, generationResultSrc: url, history: [], historyIndex: 0,
+      ...anchor, ...positions[position], id, taskId, src: '', assetId: undefined, thumbnailSrc: undefined,
+      generationResultIndex: index, generationResultSrc: url, history: [], historyIndex: 0,
+    };
+    state.addNode(node, true);
+    return node;
+  });
+}
+
+function addNanoBananaLayerNodes(anchor: NodeData, urls: string[], taskId: string) {
+  const state = useCanvasStore.getState();
+  if (!state.nodes.some(node => node.id === anchor.id && node.loading)) return [];
+  const missing = urls.flatMap((url, index) => {
+    if (index === 0) return [];
+    const id = `${anchor.id}-layer-${index}`;
+    return state.nodes.some(node => node.id === id) ? [] : [{ id, url, index }];
+  });
+  if (!missing.length) return [];
+  const { width, height } = anchor;
+  const positions = findCanvasFreePositions(state.nodes, missing.map(() => ({ width, height })), anchor);
+  return missing.map(({ id, index, url }, position) => {
+    const node: NodeData = {
+      ...anchor, ...positions[position], id, taskId, src: '', assetId: undefined, thumbnailSrc: undefined,
+      generationResultIndex: index, generationResultSrc: url, history: [], historyIndex: 0,
     };
     state.addNode(node, true);
     return node;
@@ -344,11 +367,13 @@ export const useGlobalPolling = (
       if (!targetNodes.length) return;
       const liveIds = data.raw?.clientLiveTaskIds || data.raw?.client_live_task_ids;
       const resolvedTaskId = String(data.raw?.task_id || '');
-      const isMouxihubMidjourney = data.raw?.routeId === MOUXIHUB_MIDJOURNEY_ROUTE_ID;
-      const anchor = targetNodes[0];
-      if (isMouxihubMidjourney && data.isSuccess && data.urls.length > 1 && targetNodes.length === 1 &&
-        !anchor.generationResultIndex && (!liveIds?.length || (liveIds.length === 1 && liveIds[0] === anchor.id))) {
-        targetNodes.push(...expandMidjourneyResults(anchor, data.urls, resolvedTaskId || data.taskId));
+      if (data.isSuccess && data.urls.length > 1 && data.raw?.modelId === 'midjourney-v8.2') {
+        const anchor = targetNodes.find(node => (node.generationResultIndex ?? 0) === 0 && (!liveIds?.length || liveIds[0] === node.id));
+        if (anchor) targetNodes.push(...addMidjourneyResultNodes(anchor, data.urls, resolvedTaskId || data.taskId));
+      }
+      if (data.isSuccess && data.urls.length > 1 && data.raw?.modelId === 'nano-banana-3' && data.raw?.layers === true) {
+        const anchor = targetNodes.find(node => (node.generationResultIndex ?? 0) === 0 && (!liveIds?.length || liveIds[0] === node.id));
+        if (anchor) targetNodes.push(...addNanoBananaLayerNodes(anchor, data.urls, resolvedTaskId || data.taskId));
       }
 
       targetNodes.forEach((node) => {
@@ -393,10 +418,6 @@ export const useGlobalPolling = (
           ).toLowerCase();
           if (responseModel.startsWith('higgsfield-ai/') && nodeIndex >= data.urls.length) {
             onUpdateGeneration(node.id, null, 'Higgsfield 未返回此位置的图片');
-            return;
-          }
-          if (isMouxihubMidjourney && nodeIndex >= data.urls.length) {
-            onUpdateGeneration(node.id, null, '上游未返回这张独立原图');
             return;
           }
           const isSingleNodeGrok =

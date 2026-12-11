@@ -247,6 +247,23 @@ test('VIP managed multi-output success retains every output and settles each slo
   assert.equal(h.scope.activeTasksCount, 0);
 });
 
+test('one Midjourney submission settles four classic results without counting the job twice', async () => {
+  const images = ['/one.png', '/two.png', '/three.png', '/four.png'];
+  const h = pollHarness(async () => ({ task_id: 'job-mj', modelId: 'midjourney-v8.2', status: 'succeeded', images }));
+  h.scope.canUpdateMainUi = (_token, tracked) => tracked;
+  h.scope.totalBatchSize = 1;
+  const options = { liveTaskId: 'live-mj', trackUi: true, runToken: 12 };
+  await h.scope.pollSingleTask('job-mj', '', '1K', 1, options);
+  await h.scope.pollSingleTask('request-mj', '', '1K', 1, options);
+  await h.pending.shift()();
+  await h.pending.shift()();
+  assert.equal(h.scope.totalBatchSize, 4);
+  assert.equal(h.scope.activeTasksCount, 0);
+  assert.equal(h.scope.completedTasksCount, 4);
+  assert.equal(h.uiSettles.length, 4);
+  assert.deepEqual(h.completed.slice(0, 4).map(([, url]) => url), images);
+});
+
 test('VIP two tracked pollers for the same server job cannot settle a run twice', async () => {
   const h = pollHarness(async () => ({ task_id: 'job-test', status: 'succeeded', images: ['/original.png'] }));
   h.scope.canUpdateMainUi = (_token, tracked) => tracked;

@@ -16,7 +16,7 @@ const formatBytes = (bytes: number | null | undefined) => {
 // desktop, a folder the user picks so originals land on their own disk.
 export const LocalStoragePanel = () => {
   const [summary, setSummary] = useState<ImageStorageSummary | null>(null);
-  const [folder, setFolder] = useState<{ state: LocalFolderState; name: string }>({ state: 'none', name: '' });
+  const [folder, setFolder] = useState<{ state: LocalFolderState; name: string; path?: string }>({ state: 'none', name: '' });
   const [message, setMessage] = useState('');
   const [dialog, setDialog] = useState<'folder' | 'help' | null>(null);
 
@@ -40,6 +40,11 @@ export const LocalStoragePanel = () => {
     void refresh();
   };
 
+  const editPath = () => {
+    const input = window.prompt('这个文件夹在电脑上的完整位置（例如 D:\\AIGC图片下载）。只用来提示你，不会上传。', folder.path || '');
+    if (input !== null) { localFolderSave.setPathNote(input); void refresh(); }
+  };
+
   const usedPercent = summary?.budgetBytes ? Math.min(100, Math.round((summary.originalBytes / summary.budgetBytes) * 100)) : 0;
 
   return (
@@ -59,7 +64,7 @@ export const LocalStoragePanel = () => {
         <div className="min-w-0 text-xs text-gray-400">
           {folder.state === 'unsupported' && '保存到本地文件夹需要 Chrome 或 Edge 桌面版，当前使用浏览器默认下载。'}
           {folder.state === 'none' && '选择一个文件夹后，自动下载的原图会直接保存到这里。'}
-          {folder.state === 'granted' && <>自动下载保存到：<span className="text-gray-200">{folder.name}</span></>}
+          {folder.state === 'granted' && <>自动下载保存到：<span className="text-gray-200">{folder.path || folder.name}</span>{!folder.path && <span className="block text-gray-500">网页看不到文件夹的完整位置，点「填写位置」记下它（如 D:\AIGC图片下载），以后好找。</span>}</>}
           {(folder.state === 'prompt' || folder.state === 'denied') && <>文件夹「<span className="text-gray-200">{folder.name}</span>」需要重新授权，授权前使用浏览器默认下载。</>}
         </div>
         {folder.state !== 'unsupported' && (
@@ -72,6 +77,11 @@ export const LocalStoragePanel = () => {
             <button type="button" onClick={() => run(() => localFolderSave.chooseFolder(), '已设置保存文件夹')} className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-gray-200 hover:bg-white/10">
               {folder.state === 'none' ? '选择文件夹' : '更换'}
             </button>
+            {folder.state === 'granted' && (
+              <button type="button" onClick={editPath} className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-gray-200 hover:bg-white/10">
+                {folder.path ? '修改位置' : '填写位置'}
+              </button>
+            )}
             {folder.state !== 'none' && (
               <button type="button" onClick={() => run(() => localFolderSave.forgetFolder(), '已改回浏览器默认下载')} className="rounded-lg px-3 py-1.5 text-xs text-gray-400 hover:bg-white/5 hover:text-gray-200">
                 停用
@@ -92,7 +102,7 @@ export const LocalStoragePanel = () => {
         )}
       </div>
       {message && <div className="text-xs text-emerald-300/80" role="status">{message}</div>}
-      {dialog === 'folder' && <LocalFolderBrowser folderName={folder.name} onClose={() => setDialog(null)} />}
+      {dialog === 'folder' && <LocalFolderBrowser folderName={folder.name} folderPath={folder.path} onClose={() => setDialog(null)} />}
       {dialog === 'help' && <DownloadsHelp onClose={() => setDialog(null)} />}
     </div>
   );

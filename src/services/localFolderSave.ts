@@ -5,7 +5,8 @@ export type LocalFolderState = 'granted' | 'prompt' | 'denied' | 'none' | 'unsup
 export interface LocalFolderImage { name: string; size: number; lastModified: number; file: File }
 export interface LocalFolderSaveApi {
   supported: boolean;
-  getStatus(): Promise<{ state: LocalFolderState; name: string }>;
+  getStatus(): Promise<{ state: LocalFolderState; name: string; path?: string }>;
+  setPathNote(value: string): string;
   chooseFolder(): Promise<string>;
   forgetFolder(): Promise<void>;
   requestAccess(): Promise<boolean>;

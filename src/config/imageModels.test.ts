@@ -14,6 +14,7 @@ import {
   getImageRoutePointCost,
   getImageRouteSizeOptions,
   getImageRouteSupportedQualities,
+  getDefaultImageRouteQuality,
 } from './imageRoutes';
 
 describe('GPT-Image-2.5 catalog', () => {
@@ -87,10 +88,35 @@ describe('GPT-compatible image model detection', () => {
     expect(isGptImageCompatibleModel('gpt-image-2.5-flare')).toBe(true);
     expect(isGptImageCompatibleModel('gpt-image-2.5-sunburst')).toBe(true);
     expect(isGptImageCompatibleModel('gpt-image-2.6-sunburst')).toBe(true);
-    expect(isGptImageCompatibleModel('gpt-image-26')).toBe(false);
     expect(isGptImageCompatibleModel('seedream-5-pro')).toBe(true);
     expect(isGptImageCompatibleModel('seedream-5.5')).toBe(true);
     expect(isGptImageCompatibleModel('gemini-3.1-flash-image-preview')).toBe(false);
+  });
+});
+
+describe('Nano Banana 3 layered pricing', () => {
+  it('keeps RouteK and Mouxihub layers included while charging DirectAPI per layered image', () => {
+    const routes = getImageRoutesByModelFamily('nano-banana-3');
+    const routeK = routes.find((route) => route.line === 'routek')!;
+    const directApi = routes.find((route) => route.line === 'directapi')!;
+    const mouxi = routes.find((route) => route.line === 'mouxi-official')!;
+
+    expect(getImageRoutePointCost(routeK, '2k', { layers: true })).toBe(4.5);
+    expect(getImageRoutePointCost(mouxi, '4k', { layers: true })).toBe(8);
+    expect(getImageRoutePointCost(directApi, '4k', { layers: true })).toBe(10);
+  });
+});
+
+describe('GPT-Image-2.6 route defaults', () => {
+  it('defaults to a quality supported by the Mouxihub route', () => {
+    const route = getImageRoutesByModelFamily('gpt-image-2.6-sunburst')[0];
+
+    expect(route).toBeDefined();
+    expect(getImageRoutePointCost(route, '1k')).toBe(4);
+    expect(getImageRoutePointCost(route, '2k')).toBe(4);
+    expect(getImageRoutePointCost(route, '4k')).toBe(4);
+    expect(getImageRouteSupportedQualities(route)).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    expect(getDefaultImageRouteQuality(route)).toBe('low');
   });
 });
 

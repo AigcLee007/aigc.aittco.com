@@ -160,6 +160,7 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
     videoGenerationMode, videoStartFrame, videoLastFrame, videoKeyframes, videoGenerateAudio,
     imageModel, setImageModel,
     imageLine, setImageLine,
+    nanoBananaBackground, nanoBananaWebSearch, nanoBananaLayers,
     gptImageQuality,
     gptImageOutputFormat, gptImageComplexity, gptGifFrameCount, gptGifFrameDuration,
     grokReferenceMode,
@@ -181,9 +182,11 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
       : null;
   const selectedImageRoute = getSelectedImageRoute(imageModel, imageLine);
   const selectedImageModelConfig = getImageModelById(imageModel);
+  const isNanoBanana3Model = selectedImageModelConfig.id === 'nano-banana-3';
+  const isRouteKNanoBanana3 = isNanoBanana3Model && selectedImageRoute.line === 'routek';
   const higgsfieldOptions = getHiggsfieldImageOptions(selectedImageModelConfig.id);
   const isMetasoImage = selectedImageRoute.transport === 'metaso-image';
-  const imageReferenceLimit = higgsfieldOptions?.maxReferences ?? getImageModelMaxReferenceImages(selectedImageModelConfig.id);
+  const imageReferenceLimit = isMetasoImage ? 3 : higgsfieldOptions?.maxReferences ?? (isGptImageCompatibleModel(selectedImageModelConfig.id) ? 16 : 10);
   const selectedVideoRoute = getSelectedVideoRoute(videoModel, videoLine);
   const selectedVideoModelConfig = getVideoModelById(videoModel);
   const isGrokVideoModel = videoModel === 'grok-imagine-video-1.5';
@@ -989,7 +992,7 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
               size: getEffectiveSize(),
               aspect_ratio: effectiveRatio,
               n: 1,
-              image: isMetasoImage ? originalData : originalData.split(',')[1],
+              image: isMetasoImage || selectedImageRoute.transport === 'midjourney-proxy' ? originalData : originalData.split(',')[1],
               routeId: selectedImageRoute.id,
             };
            
@@ -1077,6 +1080,15 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
               image_size: mapSize(imageSize),
               routeId: selectedImageRoute.id,
               strict_native_config: true,
+              ...(isNanoBanana3Model ? {
+                output_format: 'IMAGE_ONLY',
+                image_background: nanoBananaBackground,
+                ...(nanoBananaWebSearch ? { google_search: true } : {}),
+                thinking_level: (isRouteKNanoBanana3 ? ['MINIMAL', 'MEDIUM', 'HIGH'] : ['LOW', 'MEDIUM', 'HIGH']).includes(String(thinkingLevel).toUpperCase())
+                  ? String(thinkingLevel).toUpperCase()
+                  : 'MEDIUM',
+                ...(nanoBananaLayers && mapSize(imageSize) !== '8K' ? { layers: true } : {}),
+              } : {}),
               n: attempt.n,
               contents: [
                 {
@@ -1088,7 +1100,15 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
                 imageConfig: {
                   aspectRatio: effectiveRatio,
                   imageSize: mapSize(imageSize),
+                  ...(isNanoBanana3Model && !isRouteKNanoBanana3 ? { background: nanoBananaBackground } : {}),
                 },
+                ...(isNanoBanana3Model ? {
+                  thinkingConfig: {
+                    thinkingLevel: (isRouteKNanoBanana3 ? ['MINIMAL', 'MEDIUM', 'HIGH'] : ['LOW', 'MEDIUM', 'HIGH']).includes(String(thinkingLevel).toUpperCase())
+                      ? String(thinkingLevel).toUpperCase()
+                      : 'MEDIUM',
+                  },
+                } : {}),
                 candidateCount: attempt.candidateCount,
               },
             };
@@ -1125,9 +1145,12 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
               });
             }
 
-            const image = generatedImages[0];
-            if (!image) throw new Error(GENERATION_FALLBACK_MESSAGE);
-            onUpdateGeneration(attempt.placeholderId, image);
+            if (generatedImages.length === 0) throw new Error(GENERATION_FALLBACK_MESSAGE);
+            onUpdateGeneration(attempt.placeholderId, generatedImages[0]);
+            generatedImages.slice(1).forEach((image) => {
+              const [layerPlaceholderId] = onInitGenerations(1, currentPrompt, effectiveRatio);
+              onUpdateGeneration(layerPlaceholderId, image);
+            });
           } catch (error: any) {
             console.error('Gemini Native Call Error:', error);
             onUpdateGeneration(
@@ -1240,7 +1263,7 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
           }
         };
 
-	        if (isMetasoImage) {
+	        if (isMetasoImage || selectedImageRoute.transport === 'midjourney-proxy') {
             processSubmission({ images: refSrcs }, promptWithoutAr);
           } else if (isDoubao) {
 	          // Doubao models support multi-image array natively

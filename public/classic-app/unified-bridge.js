@@ -1297,12 +1297,10 @@
     const model = getCurrentModel();
     const useModelRatios = ["higgsfield-image", "metaso-image"].includes(getCurrentRoute()?.transport);
     const extraRatios = new Set((model?.extraAspectRatios || []).map((item) => String(item || "").trim()));
-    const midjourney = /^midjourney-/i.test(String(model?.id || ''));
-    const mjRatios = ['1:1', '3:2', '2:3', '4:3', '3:4', '5:4', '4:5', '16:9', '9:16', '21:9'];
     pill.querySelectorAll(".dropdown-item").forEach((option) => {
       const ratio = String(option.getAttribute("data-value") || "").trim();
-      const visible = midjourney ? mjRatios.includes(ratio)
-        : !(useModelRatios || option.matches(".gemini-only-ratio, .metaso-only-ratio")) || extraRatios.has(ratio);
+      const requiresModelRatio = useModelRatios || option.matches(".gemini-only-ratio, .metaso-only-ratio");
+      const visible = !requiresModelRatio || extraRatios.has(ratio);
       option.style.display = visible ? "" : "none";
     });
 
@@ -1315,17 +1313,24 @@
       }
     }
   };
-  const updateHiggsfieldQuantity = () => {
+  const updateCatalogQuantity = () => {
     const pill = document.getElementById("qtyPill");
-    const higgsfield = getCurrentRoute()?.transport === "higgsfield-image";
+    const transport = getCurrentRoute()?.transport;
+    const higgsfield = transport === "higgsfield-image";
+    const midjourney = transport === "midjourney-proxy";
     if (!pill) return;
     pill.querySelectorAll(".dropdown-item").forEach(option => {
       option.style.display = !higgsfield || ["1", "4"].includes(option.dataset.value) ? "" : "none";
+      option.dataset.originalLabel ||= option.textContent;
+      option.textContent = midjourney ? `${option.dataset.value} 组` : option.dataset.originalLabel;
     });
     if (higgsfield && !["1", "4"].includes(pill.dataset.selectedValue)) {
       const option = pill.querySelector('.dropdown-item[data-value="1"]');
       if (option) selectPill("qtyPill", option);
     }
+    const selected = pill.querySelector(".dropdown-item.active");
+    const label = pill.querySelector(".trigger-label");
+    if (selected && label) label.textContent = selected.textContent;
   };
   const updateBrandHeader = () => {
     const currentModel = getCurrentModel();
@@ -1573,7 +1578,7 @@
       if (quantityLabel) quantityLabel.textContent = isMidjourney ? `${count} 组（${count * 4} 张）` : `${count} 张`;
     }
     updateRatioAvailabilityForModel();
-    updateHiggsfieldQuantity();
+    updateCatalogQuantity();
     updateBrandHeader();
     if (typeof window.updateClassicRefUploadHint === "function") {
       window.updateClassicRefUploadHint();
@@ -2979,6 +2984,14 @@
           const resultMeta = { createdAt: Date.parse(rawJson.created_at || rawJson.createdAt || '') || undefined, completedAt,
             storageStatus: rawJson.storage_status || '', cloudExpiresAt: completedAt ? completedAt + 4 * 60 * 60 * 1000 : 0 };
           const uiSettlements = window.classicImageJobUiSettlements || (window.classicImageJobUiSettlements = new Map());
+          const slotCountKey = `${sessionAtStart}:${resultTaskId}:outputs:${options.runToken || 0}`;
+          if (rawJson.modelId === "midjourney-v8.2" && imageUrls.length > expectedCount &&
+            canUpdateMainUi(options.runToken, trackUi) && !uiSettlements.has(slotCountKey)) {
+            const extra = imageUrls.length - expectedCount;
+            totalBatchSize += extra;
+            activeTasksCount += extra;
+            uiSettlements.set(slotCountKey, Date.now());
+          }
           imageUrls.forEach((imageUrl, slot) => {
             const liveId = liveTaskForSlot(slot);
             const previous = typeof classicLiveTasks !== 'undefined' && classicLiveTasks.find(task =>
@@ -3244,31 +3257,6 @@
       });
     };
 
-    if (midjourneyModel) {
-      if (normalizedRefImages.length > getCurrentRefImageLimit(selectedModel.id)) {
-        activeTasksCount = 0; releaseSubmitButton();
-        showSoftToast('Midjourney 最多支持 5 张参考图'); return;
-      }
-      const referenceFields = normalizedRefImages.length > 1 ? { images: normalizedRefImages }
-        : normalizedRefImages.length === 1 ? { image: normalizedRefImages[0] } : {};
-      const markSubmitSettled = createSubmitSettledTracker(batchSize);
-      for (let group = 0; group < batchSize; group++) {
-        const liveTaskIds = Array.from({ length: 4 }, (_, slot) => createLiveTask(group * 4 + slot + 1)).filter(Boolean);
-        submitSingleTask({
-          modelId: selectedModel.id, routeId: selectedRoute.id, model: requestModel,
-          uiMode: 'classic', prompt: currentPrompt, size: normalizedRequestSize,
-          image_size: normalizedRequestSize, aspect_ratio: ratio, n: 1,
-          clientLiveTaskIds: liveTaskIds,
-          ...referenceFields,
-        }, key, size, group + 1, {
-          route: selectedRoute, modelId: selectedModel.id, model: requestModel,
-          runToken, trackUi: true, expectedCount: 4, liveTaskId: liveTaskIds[0], liveTaskIds,
-          promptSnapshot: promptBaseText, modelLabel, routeLabel, onSubmitSettled: markSubmitSettled,
-        });
-      }
-      return;
-    }
-
     if (selectedRoute.transport === "metaso-image" && normalizedRefImages.length > 3) {
       showSoftToast("MiniMax H3 每次最多使用三张参考图");
       activeTasksCount = 0;
@@ -3412,7 +3400,7 @@
     if (normalizedRefImages.length > 0) {
       const isDoubaoModel = String(selectedModel?.sizeBehavior || "").startsWith("doubao");
       const isGrokModel = String(requestModel || "").startsWith("grok-");
-      if (selectedRoute.transport === "metaso-image") {
+      if (["midjourney-proxy", "metaso-image"].includes(selectedRoute.transport)) {
         payloadBase.images = normalizedRefImages;
       } else if (isDoubaoModel) {
         payloadBase.image = rawBase64Images.slice();

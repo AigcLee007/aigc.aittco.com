@@ -73,24 +73,97 @@ describe('batch image request construction', () => {
     });
   });
 
-  it('sends Nano banana 3 Wukong requests with the native 8K size and route model', () => {
+  it('forwards Nano Banana 3 background, thinking, and layered reference settings', () => {
     const request = buildBatchImageRequest(input({
-      modelId: 'gemini-nano-banana-3',
-      modelName: undefined,
-      imageSize: '8k',
-      route: {
-        ...route('gemini-native', 'gemini-nano-banana-3-wukong-8k'),
-        modelFamily: 'gemini-nano-banana-3',
-        line: '8K线路',
-        upstreamModel: 'fallback-model',
-        sizeOverrides: { '8k': { upstreamModel: 'gemini-nano-banana-3', pointCost: 8 } },
-      },
+      mode: 'i2i',
+      modelId: 'nano-banana-3',
+      modelName: 'gemini-nano-banana-3',
+      route: route('gemini-native', 'nano-banana-3-directapi'),
+      imageSize: '4k',
+      aspectRatio: '16:9',
+      background: 'TRANSPARENT',
+      thinkingLevel: 'HIGH',
+      layers: true,
+      references: ['data:image/png;base64,AA=='],
     }));
 
-    expect(request.endpoint).toBe('gemini');
-    expect(request.payload.model).toBe('gemini-nano-banana-3');
-    expect(request.payload.image_size).toBe('8K');
-    expect(request.payload.generationConfig.imageConfig.imageSize).toBe('8K');
+    expect(request.payload).toMatchObject({
+      image_size: '4K',
+      image_background: 'TRANSPARENT',
+      thinking_level: 'HIGH',
+      layers: true,
+      generationConfig: {
+        imageConfig: { imageSize: '4K', background: 'TRANSPARENT' },
+        thinkingConfig: { thinkingLevel: 'HIGH' },
+      },
+    });
+  });
+
+  it('keeps RouteK settings in its documented native shape for server adaptation', () => {
+    const request = buildBatchImageRequest(input({
+      mode: 'i2i',
+      modelId: 'nano-banana-3',
+      modelName: 'gemini-nano-banana-3',
+      route: { ...route('gemini-native', 'nano-banana-3-routek'), line: 'routek' },
+      thinkingLevel: 'MINIMAL',
+      background: 'TRANSPARENT',
+      webSearch: true,
+      layers: true,
+      references: ['data:image/png;base64,AA=='],
+    }));
+
+    expect(request.payload).toMatchObject({
+      thinking_level: 'MINIMAL',
+      image_background: 'TRANSPARENT',
+      google_search: true,
+      layers: true,
+      generationConfig: { thinkingConfig: { thinkingLevel: 'MINIMAL' } },
+    });
+
+    const staleRouteKSettings = buildBatchImageRequest(input({
+      modelId: 'nano-banana-3',
+      route: { ...route('gemini-native', 'nano-banana-3-routek'), line: 'routek' },
+      thinkingLevel: 'LOW',
+    }));
+    expect(staleRouteKSettings.payload.thinking_level).toBe('MEDIUM');
+  });
+
+  it('builds the Mouxihub official-transfer Gemini feature fields', () => {
+    const request = buildBatchImageRequest(input({
+      modelId: 'nano-banana-3',
+      modelName: 'nano-banana-3',
+      route: { ...route('gemini-native', 'nano-banana-3-mouxi-official'), line: 'mouxi-official' },
+      imageSize: '4k',
+      background: 'TRANSPARENT',
+      thinkingLevel: 'HIGH',
+      webSearch: true,
+      layers: true,
+      references: ['data:image/png;base64,AA=='],
+    }));
+
+    expect(request.payload).toMatchObject({
+      model: 'nano-banana-3',
+      image_background: 'TRANSPARENT',
+      thinking_level: 'HIGH',
+      google_search: true,
+      layers: true,
+    });
+  });
+
+  it('rejects layer requests without references and at 8K', () => {
+    const base = {
+      modelId: 'nano-banana-3',
+      modelName: 'gemini-nano-banana-3',
+      route: route('gemini-native', 'nano-banana-3-directapi'),
+      layers: true,
+    };
+    expect(() => buildBatchImageRequest(input(base))).toThrow('分层输出需要至少一张参考图');
+    expect(() => buildBatchImageRequest(input({
+      ...base,
+      mode: 'i2i',
+      imageSize: '8k',
+      references: ['data:image/png;base64,AA=='],
+    }))).toThrow('8K 不支持分层输出');
   });
 
   it('uses the GPT edit payload with all joint references', () => {

@@ -43,4 +43,5 @@ describe('canvas mobile home actions', () => {
     fireEvent.click(screen.getByRole('button', { name: '客服' }));
     expect(onOpenSupport).toHaveBeenCalledTimes(1);
   });
+
 });

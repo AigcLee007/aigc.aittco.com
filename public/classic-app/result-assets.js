@@ -446,13 +446,14 @@
     if (text) text.innerHTML = {
       unsupported: '保存到本地文件夹需要 Chrome 或 Edge 桌面版，当前使用浏览器默认下载。',
       none: '选择一个文件夹后，自动下载的原图会直接保存到这里。',
-      granted: `自动下载保存到：<strong>${escape(status.name)}</strong>`,
+      granted: `自动下载保存到：<strong>${escape(status.path || status.name)}</strong>` + (status.path ? '' : '<br><span style="opacity:.65">网页看不到文件夹的完整位置，点「填写位置」记下它（如 D:\\AIGC图片下载），以后好找。</span>'),
       prompt: `文件夹「<strong>${escape(status.name)}</strong>」需要重新授权，授权前使用浏览器默认下载。`,
       denied: `文件夹「<strong>${escape(status.name)}</strong>」需要重新授权，授权前使用浏览器默认下载。`,
     }[status.state] || '';
     if (choose) { choose.hidden = status.state === 'unsupported'; choose.textContent = status.state === 'none' ? '选择文件夹' : '更换'; }
     if (grant) grant.hidden = !['prompt', 'denied'].includes(status.state);
     if (forget) forget.hidden = ['none', 'unsupported'].includes(status.state);
+    const pathBtn = doc.getElementById('classicFolderPath'); if (pathBtn) { pathBtn.hidden = status.state !== 'granted'; pathBtn.textContent = status.path ? '修改位置' : '填写位置'; }
     const browse = doc.getElementById('classicFolderBrowse'); if (browse) browse.hidden = status.state !== 'granted';
     const help = doc.getElementById('classicDownloadsHelp'); if (help) help.hidden = status.state === 'granted';
   }
@@ -491,11 +492,11 @@
       box.classList.add('wide');
       const head = doc.createElement('div'); head.className = 'classic-folder-modal-head';
       head.innerHTML = '<div><div class="classic-folder-modal-title">已保存的图片</div><div class="classic-folder-modal-note"></div></div><button type="button" class="classic-folder-modal-close" aria-label="关闭">✕</button>';
-      head.querySelector('.classic-folder-modal-note').textContent = '文件夹：' + status.name + ' · 最近 60 张';
+      head.querySelector('.classic-folder-modal-note').textContent = '文件夹：' + (status.path || status.name) + ' · 最近 60 张';
       head.querySelector('button').addEventListener('click', close);
       const grid = doc.createElement('div'); grid.className = 'classic-folder-grid'; grid.textContent = '正在读取文件夹…';
       const foot = doc.createElement('div'); foot.className = 'classic-folder-modal-note';
-      foot.textContent = '网页无法直接打开电脑上的文件夹。要在资源管理器里找到这些文件，请打开你选择的「' + status.name + '」文件夹。';
+      foot.textContent = '网页无法直接打开电脑上的文件夹。要在资源管理器里找到这些文件，请打开' + (status.path ? ' ' + status.path : '你选择的「' + status.name + '」文件夹') + '。';
       box.append(head, grid, foot);
       const items = await folder.listImages(60).catch(() => []);
       const urls = items.map(item => root.URL.createObjectURL(item.file));
@@ -526,6 +527,11 @@
     doc.getElementById('classicFolderGrant')?.addEventListener('click', () => run(() => folder.requestAccess(), '已重新授权'));
     doc.getElementById('classicFolderForget')?.addEventListener('click', () => run(() => folder.forgetFolder(), '已改回浏览器默认下载'));
     folder?.subscribe?.(() => void render());
+    doc.getElementById('classicFolderPath')?.addEventListener('click', async () => {
+      const status = await folder?.getStatus?.().catch(() => null);
+      const input = root.prompt('这个文件夹在电脑上的完整位置（例如 D:\\AIGC图片下载）。只用来提示你，不会上传。', status?.path || '');
+      if (input !== null) folder.setPathNote(input);
+    });
     doc.getElementById('classicFolderBrowse')?.addEventListener('click', () => void openFolderBrowser());
     doc.getElementById('classicDownloadsHelp')?.addEventListener('click', openDownloadsHelp);
     void render();

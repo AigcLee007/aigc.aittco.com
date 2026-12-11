@@ -19,11 +19,9 @@ Add Nano banana 3 as the second image-model dropdown option with one default One
 
 ## Configuration Design
 
-Use the existing image model catalog and route size overrides. The new model has its own model family and route family so route selection, admin configuration, and pricing remain isolated from existing Nano Banana models. The default route uses Gemini-native `generateContent` transport at `https://oneapi.redseek.edu.kg/v1beta/models/{model}:generateContent` and references the `Nanobanana3_redseek` environment variable for its key.
+Use the existing image model catalog and route size overrides. The new model has its own model family and route family so route selection, admin configuration, and pricing remain isolated from existing Nano Banana models. The default route uses the existing OneAPI/OpenAI-image request path and references the `Nanobanana3_redseek` environment variable for its key.
 
 Add the new model and route to the development catalog in `config/imageModels.json` and `config/imageRoutes.json`. Add the matching route to `config/production-image-routes.json`, which supplies the production route catalog. Document the environment variable name in the existing environment examples without adding a credential value.
-
-Existing MySQL installations seed the image-model table only once. Register Nano banana 3 in the model store's per-model initialization migrations so an upgrade inserts the model only when that ID is missing. The route store already synchronizes missing static routes by route ID.
 
 Set the model's sort order so it appears immediately after the existing first model, and shift any colliding active model ordering as needed to make the second position deterministic.
 

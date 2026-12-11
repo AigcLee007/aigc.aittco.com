@@ -2,7 +2,7 @@ const assert = require('assert');
 const { isGptImageCompatibleModel } = require('./imageModelCompatibility.cjs');
 
 describe('GPT-compatible image model detection', () => {
-  it('recognizes base and GPT-Image-2.5 route names', () => {
+  it('recognizes GPT-Image-2, 2.5, and 2.6 route names', () => {
     assert.strictEqual(isGptImageCompatibleModel('gpt-image-2'), true);
     assert.strictEqual(isGptImageCompatibleModel('gpt-image-2-all'), true);
     assert.strictEqual(isGptImageCompatibleModel('gpt-image-2.5'), true);

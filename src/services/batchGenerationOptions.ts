@@ -9,7 +9,7 @@ export function getBatchRoutes(mode: BatchMode, modelId: string, directKeyOnly: 
   return getImageRoutesByModelFamily(model.routeFamily).filter((route) =>
     route.isActive !== false &&
     (!directKeyOnly || route.allowUserApiKeyWithoutLogin === true) &&
-    (mode === 't2i' || route.id === MOUXIHUB_MIDJOURNEY_ROUTE_ID || model.id.toLowerCase().startsWith('doubao') || Boolean(route.editPath) || isGeminiNativeImageRoute(route) || shouldUseVisionaryEditUpload(route.id)),
+    (mode === 't2i' || model.id.toLowerCase().startsWith('doubao') || route.transport === 'midjourney-proxy' || Boolean(route.editPath) || isGeminiNativeImageRoute(route) || shouldUseVisionaryEditUpload(route.id)),
   );
 }
 

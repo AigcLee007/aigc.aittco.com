@@ -156,6 +156,7 @@ const getImageRouteSizeOverrideValue = (
 const buildImageRouteSizeOverrides = (
   form: ImageRouteForm,
 ): AdminImageRoutePayload['sizeOverrides'] => {
+  if (form.transport === 'midjourney-proxy') return {};
   if (form.transport === 'higgsfield-image') return form.sizeOverrides;
   const next: NonNullable<AdminImageRoutePayload['sizeOverrides']> = {};
   IMAGE_ROUTE_SIZE_KEYS.forEach((key) => {
@@ -335,7 +336,7 @@ const createImageRouteForm = (route?: Partial<AdminImageRoute>, family = 'defaul
     baseUrl: String(route?.baseUrl || '').trim(),
     generatePath: String(route?.generatePath || '/v1/images/generations?async=true').trim(),
     taskPath: String(route?.taskPath || '/v1/images/tasks/{taskId}').trim(),
-    editPath: String(route?.transport === 'higgsfield-image' ? route.editPath || '' : route?.editPath || '/v1/images/edits?async=true').trim(),
+    editPath: String(route?.editPath || (route?.transport === 'openai-image' || !route ? '/v1/images/edits?async=true' : '')).trim(),
     chatPath: String(route?.chatPath || '').trim(),
     upstreamModel: String(route?.upstreamModel || '').trim(),
     useRequestModel: route?.useRequestModel === true,
@@ -1093,7 +1094,7 @@ const MediaCatalogAdminPanel: React.FC<MediaCatalogAdminPanelProps> = ({ session
           <div className="sm:col-span-2"><Textarea value={imageRouteForm.description || ''} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, description: e.target.value }))} placeholder="线路说明" /></div>
           <Input value={imageRouteForm.modelFamily} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, modelFamily: e.target.value }))} placeholder="线路族（routeFamily）" />
           <Input value={imageRouteForm.line} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, line: e.target.value }))} placeholder="line1 / line2" />
-          <Select value={imageRouteForm.transport} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, transport: e.target.value as AdminImageRoutePayload['transport'] }))}><option value="openai-image">openai-image</option><option value="gemini-native">gemini-native</option><option value="higgsfield-image">higgsfield-image</option></Select>
+          <Select value={imageRouteForm.transport} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, transport: e.target.value as AdminImageRoutePayload['transport'] }))}><option value="openai-image">openai-image</option><option value="gemini-native">gemini-native</option><option value="higgsfield-image">higgsfield-image</option><option value="midjourney-proxy">midjourney-proxy</option></Select>
           <Select value={imageRouteForm.mode} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, mode: e.target.value as AdminImageRoutePayload['mode'] }))}><option value="async">async</option><option value="sync">sync</option></Select>
           <Input value={imageRouteForm.baseUrl} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, baseUrl: e.target.value }))} placeholder="baseUrl" />
           <Input type="number" step="0.1" min="0" value={String(imageRouteForm.pointCost || 0)} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, pointCost: roundNonNegativePoint(e.target.value, 0) }))} placeholder="默认点数" />

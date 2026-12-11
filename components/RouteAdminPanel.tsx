@@ -458,6 +458,7 @@ const RouteAdminPanel: React.FC<RouteAdminPanelProps> = ({ session }) => {
                 <option value="openai-image">openai-image</option>
                 <option value="gemini-native">gemini-native</option>
                 <option value="higgsfield-image">higgsfield-image</option>
+                <option value="midjourney-proxy">midjourney-proxy</option>
                 <option value="metaso-image">metaso-image</option>
               </select>
               <select

@@ -6,62 +6,68 @@ const catalog = require("./config/production-image-routes.json");
 const runtimeCatalog = require("./config/imageRoutes.json");
 const { getRequiredApiKeyEnvNames, validateRouteConfig } = require("./scripts/replace-production-image-routes.cjs");
 
-test("production config contains 37 unique routes and one default per family", () => {
+test("production route config contains 30 unique routes and one default per family", () => {
   validateRouteConfig(catalog);
-  assert.equal(catalog.routes.length, 37);
-  assert.equal(new Set(catalog.routes.map((route) => route.modelFamily)).size, 9);
+  assert.equal(catalog.routes.length, 30);
+  assert.equal(new Set(catalog.routes.map((route) => route.modelFamily)).size, 7);
   assert.deepEqual(
     [...new Set(catalog.routes.map((route) => route.modelFamily))].sort(),
-    ["gemini-nano-banana-2.1", "gemini-nano-banana-3", "gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.6-sunburst", "midjourney-v8.2-tehui", "nano-banana-pro", "seedream-5-pro", "seedream-5.5"],
+    ["gemini-nano-banana-2.1", "gpt-image-2", "gpt-image-2.5-sunburst", "nano-banana-3", "nano-banana-pro", "seedream-5-pro", "seedream-5.5"],
   );
   assert.ok(catalog.routes.every((route) => !Object.hasOwn(route, "apiKey")));
 });
 
-test("Nano banana 3 uses the OneAPI route with size-specific models and costs", () => {
-  const routes = [
-    catalog.routes.find((route) => route.id === "gemini-nano-banana-3-default"),
-    runtimeCatalog.routes.find((route) => route.id === "gemini-nano-banana-3-default"),
-  ];
-
-  for (const route of routes) {
-    assert.ok(route);
-    assert.equal(route.label, "默认线路");
-    assert.equal(route.line, "默认线路");
-    assert.equal(route.modelFamily, "gemini-nano-banana-3");
-    assert.equal(route.baseUrl, "https://oneapi.redseek.edu.kg");
-    assert.equal(route.generatePath, "/v1beta/models/{model}:generateContent");
-    assert.equal(route.apiKeyEnv, "Nanobanana3_redseek");
-    assert.equal(route.transport, "gemini-native");
-    assert.equal(route.isDefaultRoute, true);
-    assert.deepEqual(route.sizeOverrides, {
-      "1k": { upstreamModel: "gemini-nano-banana-3", pointCost: 4 },
-      "2k": { upstreamModel: "gemini-nano-banana-3-2k", pointCost: 4.5 },
-      "4k": { upstreamModel: "gemini-nano-banana-3-4k", pointCost: 5 },
-    });
-  }
+test("Nano Banana 3 RouteK special route preserves its model, key variable, and size prices", () => {
+  const route = catalog.routes.find((item) => item.id === "nano-banana-3-routek");
+  assert.ok(route);
+  assert.equal(route.modelFamily, "nano-banana-3");
+  assert.equal(route.transport, "gemini-native");
+  assert.equal(route.baseUrl, "https://routek.ai");
+  assert.equal(route.generatePath, "/v1beta/models/{model}:generateContent");
+  assert.equal(route.upstreamModel, "gemini-nano-banana-3");
+  assert.equal(route.apiKeyEnv, "Nanobanana3_routek");
+  assert.equal(route.isDefaultRoute, undefined);
+  assert.deepEqual(Object.fromEntries(Object.entries(route.sizeOverrides).map(([size, value]) => [size, value.pointCost])), {
+    "1k": 4,
+    "2k": 4.5,
+    "4k": 5,
+    "8k": 8,
+  });
 });
 
-test("Nano banana 3 Wukong route is restricted to 8K at 8 points", () => {
-  const routeId = "gemini-nano-banana-3-wukong-8k";
-  const routes = [
-    catalog.routes.find((route) => route.id === routeId),
-    runtimeCatalog.routes.find((route) => route.id === routeId),
-  ];
+test("Nano Banana 3 Mouxihub official transfer route preserves feature-capable native endpoint and prices", () => {
+  const route = catalog.routes.find((item) => item.id === "nano-banana-3-mouxi-official");
+  assert.ok(route);
+  assert.equal(route.label, "官转线路");
+  assert.equal(route.modelFamily, "nano-banana-3");
+  assert.equal(route.transport, "gemini-native");
+  assert.equal(route.baseUrl, "https://api.mouxihub.com");
+  assert.equal(route.generatePath, "/nano-banana/v1beta/models/{model}:generateContent");
+  assert.equal(route.upstreamModel, "nano-banana-3");
+  assert.equal(route.apiKeyEnv, "Nanobanana3_mouxi");
+  assert.deepEqual(Object.fromEntries(Object.entries(route.sizeOverrides).map(([size, value]) => [size, value.pointCost])), {
+    "1k": 5,
+    "2k": 6,
+    "4k": 8,
+    "8k": 10,
+  });
+});
 
-  for (const route of routes) {
-    assert.ok(route);
-    assert.equal(route.label, "8K线路");
-    assert.equal(route.line, "8K线路");
-    assert.equal(route.modelFamily, "gemini-nano-banana-3");
-    assert.equal(route.baseUrl, "https://wukong.support");
-    assert.equal(route.generatePath, "/v1beta/models/{model}:generateContent");
-    assert.equal(route.apiKeyEnv, "Nanobanana3_wukong");
-    assert.equal(route.transport, "gemini-native");
-    assert.equal(route.upstreamModel, "gemini-nano-banana-3");
-    assert.deepEqual(route.sizeOverrides, {
-      "8k": { upstreamModel: "gemini-nano-banana-3", pointCost: 8 },
-    });
-  }
+test("Nano Banana 3 DirectAPI route keeps all four size prices on one upstream model", () => {
+  const route = catalog.routes.find((item) => item.id === "nano-banana-3-directapi");
+  assert.ok(route);
+  assert.equal(route.modelFamily, "nano-banana-3");
+  assert.equal(route.transport, "gemini-native");
+  assert.equal(route.baseUrl, "https://directapi.dealonhorizon.us");
+  assert.equal(route.generatePath, "/v1beta/models/{model}:generateContent");
+  assert.equal(route.upstreamModel, "gemini-nano-banana-3");
+  assert.equal(route.apiKeyEnv, "IMAGE_ROUTE_NANO_BANANA_3_DIRECTAPI_KEY");
+  assert.deepEqual(Object.fromEntries(Object.entries(route.sizeOverrides).map(([size, value]) => [size, value.pointCost])), {
+    "1k": 5,
+    "2k": 6,
+    "4k": 7,
+    "8k": 10,
+  });
 });
 
 test("Mouxihub and RollDek size-specific model and price variants are retained", () => {
@@ -80,34 +86,24 @@ test("table sync modes and task paths remain independent values", () => {
   assert.equal(gptRelay.generatePath, "/v1/images/generations");
 });
 
-test("GPT-Image-2.6 Sunburst Mouxihub stable route charges 4 points at 1K/2K and 6 points at 4K", () => {
-  const routeId = "gpt-image-2.6-sunburst-mouxihub";
-  const productionRoute = catalog.routes.find((item) => item.id === routeId);
-  const runtimeRoute = runtimeCatalog.routes.find((item) => item.id === routeId);
+test("GPT-Image-2.6 Sunburst Mouxihub stable route is async and flat-priced", () => {
+  const route = runtimeCatalog.routes.find((item) => item.id === "gpt-image-2.6-sunburst-mouxihub");
 
-  for (const route of [productionRoute, runtimeRoute]) {
-    assert.ok(route);
-    assert.equal(route.label, "稳定线路");
-    assert.equal(route.line, "稳定线路");
-    assert.equal(route.modelFamily, "gpt-image-2.6-sunburst");
-    assert.equal(route.transport, "openai-image");
-    assert.equal(route.mode, "async");
-    assert.equal(route.baseUrl, "https://api.mouxihub.com");
-    assert.equal(route.generatePath, "/v1/images/generations?async=true");
-    assert.equal(route.taskPath, "/v1/images/tasks/{taskId}");
-    assert.equal(route.editPath, "/v1/images/edits?async=true");
-    assert.equal(route.upstreamModel, "gpt-image-2.6-sunburst");
-    assert.equal(route.apiKeyEnv, "GPT-image-2.6-sunburst_mouxihub");
-    assert.equal(route.pointCost, 4);
-    assert.deepEqual(route.supportedQualities, ["low", "medium", "high", "xhigh", "max"]);
-    assert.deepEqual(route.sizeOverrides, {
-      "1k": { pointCost: 4 },
-      "2k": { pointCost: 4 },
-      "4k": { pointCost: 6, apiKeyEnv: "GPT-image-2.6-sunburst_mouxihub_4k" },
-    });
-  }
-
-  assert.ok(getRequiredApiKeyEnvNames(catalog).includes("GPT-image-2.6-sunburst_mouxihub_4k"));
+  assert.ok(route);
+  assert.equal(route.label, "稳定线路");
+  assert.equal(route.line, "稳定线路");
+  assert.equal(route.modelFamily, "gpt-image-2.6-sunburst");
+  assert.equal(route.transport, "openai-image");
+  assert.equal(route.mode, "async");
+  assert.equal(route.baseUrl, "https://api.mouxihub.com");
+  assert.equal(route.generatePath, "/v1/images/generations?async=true");
+  assert.equal(route.taskPath, "/v1/images/tasks/{taskId}");
+  assert.equal(route.editPath, "/v1/images/edits?async=true");
+  assert.equal(route.upstreamModel, "gpt-image-2.6-sunburst");
+  assert.equal(route.apiKeyEnv, "GPT-image-2.6-sunburst_mouxihub");
+  assert.equal(route.pointCost, 4);
+  assert.deepEqual(route.supportedQualities, ["low", "medium", "high", "xhigh", "max"]);
+  assert.equal(route.sizeOverrides, undefined);
 });
 
 test("production Docker image copies the route resolver required by server.cjs", () => {

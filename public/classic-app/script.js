@@ -1467,7 +1467,7 @@ function getCurrentRefImageLimit(modelId = imageModel) {
   const selected = getClassicSelectedModelId(modelId);
   if (selected === "higgsfield-soul-2") return 1;
   if (selected === "higgsfield-soul-cinema") return 0;
-  return isClassicMidjourneyModel(modelId) ? 5 : isClassicGptImageModel(modelId) ? GPT_MAX_REF_IMAGES : DEFAULT_MAX_REF_IMAGES;
+  return isClassicGptImageModel(modelId) ? GPT_MAX_REF_IMAGES : DEFAULT_MAX_REF_IMAGES;
 }
 
 function readClassicGptOutputCompression() {
