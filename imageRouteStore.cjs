@@ -1,5 +1,5 @@
 const staticCatalog = require("./config/imageRoutes.json");
-const { isMouxihubMidjourneyRoute, isMidjourneyRouteReady } = require("./mouxihubMidjourneyApi.cjs");
+const { isMouxihubMidjourneyRoute } = require("./mouxihubMidjourneyApi.cjs");
 const {
   normalizeImageRouteCompatibility,
 } = require("./imageRouteCompatibility.cjs");
