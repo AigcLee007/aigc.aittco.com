@@ -9,10 +9,10 @@ const { getRequiredApiKeyEnvNames, validateRouteConfig } = require("./scripts/re
 test("production route config contains the full unique route catalog and one default per family", () => {
   validateRouteConfig(catalog);
   assert.equal(catalog.routes.length, 39);
-  assert.equal(new Set(catalog.routes.map((route) => route.modelFamily)).size, 7);
+  assert.equal(new Set(catalog.routes.map((route) => route.modelFamily)).size, 10);
   assert.deepEqual(
     [...new Set(catalog.routes.map((route) => route.modelFamily))].sort(),
-    ["gemini-nano-banana-2.1", "gpt-image-2", "gpt-image-2.5-sunburst", "nano-banana-3", "nano-banana-pro", "seedream-5-pro", "seedream-5.5"],
+    ["gemini-nano-banana-2.1", "gemini-nano-banana-3", "gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.6-sunburst", "midjourney-v8.2-tehui", "nano-banana-3", "nano-banana-pro", "seedream-5-pro", "seedream-5.5"],
   );
   assert.ok(catalog.routes.every((route) => !Object.hasOwn(route, "apiKey")));
 });
@@ -169,7 +169,6 @@ test("Seedream-5.5 production routes mirror the Seedream-5-pro routes and use th
   const dedicated = routes.find((route) => route.id === "seedream-5.5-seedream-dedicated");
   const backup = routes.find((route) => route.id === "seedream-5.5-backup");
   const visionary = routes.find((route) => route.id === "seedream-5.5-visionary-stable");
-  const mouxihub = routes.find((route) => route.id === "seedream-5.5-mouxihub");
 
   assert.ok(dedicated);
   assert.equal(dedicated.upstreamModel, "seedream-5.5");
@@ -185,21 +184,6 @@ test("Seedream-5.5 production routes mirror the Seedream-5-pro routes and use th
   assert.equal(visionary.apiKeyEnv, "Nanobananapro_visionary");
   assert.equal(visionary.sizeOverrides["1k"].pointCost, 4);
   assert.equal(visionary.sizeOverrides["2k"].pointCost, 5);
-  assert.ok(mouxihub);
-  assert.equal(mouxihub.label, "官转线路");
-  assert.equal(mouxihub.line, "官转线路");
-  assert.equal(mouxihub.baseUrl, "https://api.mouxihub.com");
-  assert.equal(mouxihub.generatePath, "/v1/images/generations?async=true");
-  assert.equal(mouxihub.taskPath, "/v1/images/tasks/{taskId}");
-  assert.equal(mouxihub.editPath, "/v1/images/edits?async=true");
-  assert.equal(mouxihub.upstreamModel, "seedream-v5.5");
-  assert.equal(mouxihub.apiKeyEnv, "seedream-5.5_mouxi");
-  assert.equal(mouxihub.mode, "async");
-  assert.deepEqual(mouxihub.sizeOverrides, {
-    "1k": { pointCost: 4, inputImagePointCost: 1.25 },
-    "2k": { pointCost: 4, inputImagePointCost: 1.25 },
-  });
-
   const runtimeRoutes = runtimeCatalog.routes.filter((route) => route.modelFamily === "seedream-5.5");
   assert.equal(runtimeRoutes.length, 3);
   assert.ok(runtimeRoutes.some((route) => route.id === "seedream-5.5-default" && route.upstreamModel === "seedream-5.5"));
