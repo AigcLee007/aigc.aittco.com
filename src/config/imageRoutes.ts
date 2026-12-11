@@ -5,7 +5,9 @@ import { roundNonNegativePoint } from '../utils/pointFormat';
 export type ImageRouteTransport = 'openai-image' | 'gemini-native' | 'higgsfield-image' | 'midjourney-proxy' | 'metaso-image';
 export type ImageRouteMode = 'async' | 'sync';
 export type ImageRouteSizeKey = '1k' | '2k' | '4k' | '8k' | '720p' | '1080p';
-export type ImageRouteQuality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type ImageRouteQuality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | '0.25' | '0.5' | '1' | '2';
+
+export const MOUXIHUB_MIDJOURNEY_ROUTE_ID = 'midjourney-v8.2-mouxihub-fast';
 
 export const DEFAULT_IMAGE_ROUTE_QUALITIES: ImageRouteQuality[] = [
   'auto',

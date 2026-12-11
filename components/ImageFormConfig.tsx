@@ -152,6 +152,9 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
     layers: nanoBananaLayers && canUseNanoBananaLayers,
   });
   const currentTotalCost = currentUnitCost * Math.max(1, Number(quantity || 1));
+  const isHiggsfield = getHiggsfieldImageOptions(currentModel.id) !== null;
+  const isMetaso = selectedRoute.transport === 'metaso-image';
+  const isMidjourney = selectedRoute.transport === 'midjourney-proxy';
   const supportedQualities = useMemo(
     () => getImageRouteSupportedQualities(selectedRoute),
     [selectedRoute],
@@ -237,9 +240,6 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
     setImageLine,
   ]);
 
-  const isHiggsfield = getHiggsfieldImageOptions(currentModel.id) !== null;
-  const isMetaso = selectedRoute.transport === 'metaso-image';
-  const isMidjourney = selectedRoute.transport === 'midjourney-proxy';
   const ratioOptions = useMemo(() => {
     const extraRatios = getImageModelExtraAspectRatios(currentModel.id).map((value) => ({
       label: value,
