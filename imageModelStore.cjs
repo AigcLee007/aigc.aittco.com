@@ -265,7 +265,7 @@ const ensureImageModelSchema = async () => {
             if (row) await insertImageModelRow(connection, row, nowDb, { ignoreConflict: true });
           },
         });
-        for (const modelId of ["higgsfield-soul-2", "higgsfield-soul-cinema", "midjourney-v8.2", "minimax-h3-image"]) {
+        for (const modelId of ["higgsfield-soul-2", "higgsfield-soul-cinema", "midjourney-v8.2", "nano-banana-3", "minimax-h3-image"]) {
           await initializeCatalogOnce(connection, {
             catalogName: `image-models-${modelId}`,
             countSql: `SELECT COUNT(*) AS total FROM image_models WHERE model_id = '${modelId}'`,
@@ -275,6 +275,20 @@ const ensureImageModelSchema = async () => {
             },
           });
         }
+        await initializeCatalogOnce(connection, {
+          catalogName: "image-models-nano-banana-3-canonical",
+          seedAlways: true,
+          seed: async () => {
+            await connection.execute(
+              "UPDATE image_models SET is_active = 0, is_default_model = 0, updated_at = ? WHERE model_id = ? AND model_family = ? AND route_family = ?",
+              [nowDb, "gemini-nano-banana-3", "gemini-nano-banana-3", "gemini-nano-banana-3"],
+            );
+            await connection.execute(
+              "UPDATE image_models SET model_family = ?, route_family = ?, updated_at = ? WHERE model_id = ? AND model_family = ? AND route_family = ?",
+              ["nano-banana", "nano-banana", nowDb, "nano-banana", "nano-banana-pro", "nano-banana-pro"],
+            );
+          },
+        });
       });
     })();
   }

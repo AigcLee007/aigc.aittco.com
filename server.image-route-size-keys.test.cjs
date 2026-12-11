@@ -53,7 +53,7 @@ test('GPT Image route selects size-specific keys for generation, edit, and async
     sizeOverrides: {
       '1k': { pointCost: 4 },
       '2k': { pointCost: 4 },
-      '4k': { pointCost: 6, apiKeyEnv: largeKeyEnv },
+      '4k': { pointCost: 6, inputImagePointCost: 1.25, apiKeyEnv: largeKeyEnv },
     },
     supportedQualities: ['low', 'medium', 'high', 'xhigh', 'max'],
     isActive: true,
@@ -104,12 +104,6 @@ test('GPT Image route selects size-specific keys for generation, edit, and async
     assert.fail(`image task ${taskId} did not settle`);
   };
 
-  const catalogResponse = await request('/api/image-routes/catalog');
-  assert.equal(catalogResponse.status, 200);
-  const publicRoute = (await catalogResponse.json()).routes.find((item) => item.id === route.id);
-  assert.ok(publicRoute);
-  assert.equal(publicRoute.sizeOverrides['4k'].apiKeyEnv, undefined, 'the environment variable name stays server-side');
-
   t.after(async () => {
     await app.imageJobService?.stop();
     await realAssets.drain();
@@ -118,6 +112,13 @@ test('GPT Image route selects size-specific keys for generation, edit, and async
     await new Promise((resolve) => upstream.close(resolve));
     await fs.rm(root, { recursive: true, force: true });
   });
+
+  const catalogResponse = await request('/api/image-routes/catalog');
+  assert.equal(catalogResponse.status, 200);
+  const publicRoute = (await catalogResponse.json()).routes.find((item) => item.id === route.id);
+  assert.ok(publicRoute);
+  assert.equal(publicRoute.sizeOverrides['4k'].apiKeyEnv, undefined, 'the environment variable name stays server-side');
+  assert.equal(publicRoute.sizeOverrides['4k'].inputImagePointCost, 1.25);
 
   for (const imageSize of ['1K', '2K', '4K']) {
     const response = await request('/api/generate', {
@@ -132,8 +133,9 @@ test('GPT Image route selects size-specific keys for generation, edit, and async
         clientRequestId: `mouxihub-size-${imageSize}`,
       }),
     });
-    assert.equal(response.status, 202);
-    assert.equal((await pollUntilDone((await response.json()).task_id)).status, 'succeeded');
+    assert.equal(response.status, 202, await response.clone().text());
+    const taskState = await pollUntilDone((await response.json()).task_id);
+    assert.equal(taskState.status, 'succeeded', JSON.stringify(taskState));
   }
 
   const editResponse = await request('/api/edit', {

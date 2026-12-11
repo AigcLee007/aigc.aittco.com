@@ -39,11 +39,14 @@ describe("image model store schema seeding", () => {
       "the migration must add only the new static model when it is absent",
     );
     assert.ok(
-      source.includes('"minimax-h3-image", "gemini-nano-banana-3"') &&
+      source.includes('"nano-banana-3", "minimax-h3-image"') &&
         source.includes("catalogName: `image-models-${modelId}`") &&
         source.includes("WHERE model_id = '${modelId}'") &&
         source.includes("getStaticModelDefaults(modelId)"),
       "existing MySQL catalogs must receive Nano banana 3 through an ID-specific migration",
     );
+    assert.ok(source.includes('"nano-banana-3"'), "the canonical Nano Banana 3 model must be seeded into existing MySQL catalogs");
+    assert.ok(source.includes("image-models-nano-banana-3-canonical") && source.includes("gemini-nano-banana-3"));
+    assert.ok(source.includes('["nano-banana", "nano-banana", nowDb, "nano-banana", "nano-banana-pro", "nano-banana-pro"]'), "the legacy Pro model must be reconciled with its configured route family");
   });
 });

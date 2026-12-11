@@ -1,4 +1,5 @@
 const staticCatalog = require("./config/imageRoutes.json");
+const { initializeCatalogOnce } = require("./imageCatalogInitialization.cjs");
 const { isMouxihubMidjourneyRoute } = require("./mouxihubMidjourneyApi.cjs");
 const {
   normalizeImageRouteCompatibility,
@@ -482,7 +483,6 @@ const ensureImageRouteSchema = async () => {
             ],
           );
         }
-
         // Repair the defaults shipped before ff5c271 for already-managed catalogs.
         // Compare each old value so administrator edits and credentials stay intact.
         const seedreamMouxihub = getStaticRouteDefaults("seedream-5.5-mouxihub");
@@ -574,6 +574,34 @@ const ensureImageRouteSchema = async () => {
             );
           }
         }
+        await initializeCatalogOnce(connection, {
+          catalogName: "image-routes-nano-banana-family-reconciliation",
+          seedAlways: true,
+          seed: async () => {
+            const staticRows = buildStaticRows();
+            const migrations = [
+              ...staticRows
+                .filter((row) => row.model_family === "nano-banana")
+                .map((row) => [row.route_id, "nano-banana-pro", "nano-banana", false]),
+              ...staticRows
+                .filter((row) => row.model_family === "nano-banana-3")
+                .map((row) => [row.route_id, "gemini-nano-banana-3", "nano-banana-3", true]),
+              ...staticRows
+                .filter((row) => row.model_family === "gemini-nano-banana-3")
+                .map((row) => [row.route_id, "gemini-nano-banana-3", "nano-banana-3", true]),
+            ];
+            for (const [routeId, legacyFamily, currentFamily, clearDefault] of migrations) {
+              await connection.execute(
+                clearDefault
+                  ? "UPDATE image_routes SET model_family = ?, is_default_route = ?, updated_at = ? WHERE route_id = ? AND model_family = ?"
+                  : "UPDATE image_routes SET model_family = ?, updated_at = ? WHERE route_id = ? AND model_family = ?",
+                clearDefault
+                  ? [currentFamily, 0, nowDb, routeId, legacyFamily]
+                  : [currentFamily, nowDb, routeId, legacyFamily],
+              );
+            }
+          },
+        });
       });
     })();
   }

@@ -21,6 +21,7 @@ const createManagedCatalogHarness = (overrides = {}) => {
   const execute = async (sql, params = []) => {
     const text = sql.replace(/\s+/g, " ").trim();
     if (text.startsWith("CREATE TABLE")) return [{}];
+    if (text.startsWith("INSERT IGNORE INTO image_catalog_initialization")) return [{ affectedRows: 1 }];
     if (text.startsWith("SHOW COLUMNS")) return [[{ Type: "decimal(10,1)" }]];
     if (text.startsWith("SELECT")) {
       return [rows.filter((row) => !text.includes("WHERE route_id = ?") || row.route_id === params[0])
@@ -42,6 +43,7 @@ const createManagedCatalogHarness = (overrides = {}) => {
       }
       return [{ affectedRows }];
     }
+    if (text.startsWith("UPDATE image_catalog_initialization")) return [{ affectedRows: 1 }];
     throw new Error(`Unexpected SQL: ${text}`);
   };
   const db = {
@@ -57,6 +59,7 @@ const createManagedCatalogHarness = (overrides = {}) => {
     const module = { exports: {} };
     vm.runInNewContext(fs.readFileSync(filename, "utf8"), {
       module, exports: module.exports,
+      process,
       require: (name) => name === "./db.cjs" ? db : localRequire(name),
     }, { filename });
     return module.exports;
@@ -77,7 +80,7 @@ describe("Seedream Mouxihub managed catalog upgrade", () => {
     const route = await store.getImageRouteById(publicRoute.id, { includeSecrets: true });
     expect(route).toMatchObject({ upstreamModel: "seedream-v5.5", apiKey: "managed-key", pointCost: 7, isDefaultRoute: true });
     expect(route.sizeOverrides["2k"].inputImagePointCost).toBe(1.25);
-    expect(harness.changes.every((change) => change.routeId === route.id)).toBe(true);
+    expect(harness.changes.filter((change) => change.routeId === route.id).every((change) => !change.columns.includes("model_family"))).toBe(true);
     const writes = harness.changes.length;
     await harness.loadStore().ensureImageRouteSchema();
     expect(harness.changes.length).toBe(writes);
@@ -99,7 +102,7 @@ describe("Seedream Mouxihub managed catalog upgrade", () => {
       const { loadStore, changes } = createManagedCatalogHarness(overrides);
       const route = await loadStore().getImageRouteById("seedream-5.5-mouxihub");
       expect(route).toMatchObject({ label: overrides.label, line: overrides.line_value, upstreamModel: overrides.upstream_model });
-      expect(changes).toHaveLength(0);
+      expect(changes.filter((change) => change.routeId === "seedream-5.5-mouxihub")).toHaveLength(0);
     }
   });
 });
@@ -135,6 +138,7 @@ describe("Nano banana 3 managed catalog upgrade", () => {
         "2k": { upstreamModel: "gemini-nano-banana-3-2k", pointCost: 4.5 },
         "4k": { upstreamModel: "gemini-nano-banana-3-4k", pointCost: 5 },
       },
+      modelFamily: "nano-banana-3",
     });
     expect(changes).toContainEqual({ routeId, columns: ["transport", "generate_path", "updated_at"] });
 
@@ -162,7 +166,7 @@ describe("Nano banana 3 managed catalog upgrade", () => {
       expect(route.transport).toBe(routeOverride.transport);
       if (routeOverride.generate_path) expect(route.generatePath).toBe(routeOverride.generate_path);
       if (routeOverride.base_url) expect(route.baseUrl).toBe(routeOverride.base_url);
-      expect(changes.filter((change) => change.routeId === routeId)).toHaveLength(0);
+      expect(changes.filter((change) => change.routeId === routeId)).toHaveLength(1);
     }
   });
 });
@@ -174,7 +178,7 @@ describe("image route store schema seeding", () => {
 
     expect(route).toMatchObject({
       transport: "gemini-native",
-      modelFamily: "gemini-nano-banana-3",
+      modelFamily: "nano-banana-3",
       pointCost: 8,
       sizeOverrides: {
         "8k": { upstreamModel: "gemini-nano-banana-3", pointCost: 8 },
@@ -188,6 +192,9 @@ describe("image route store schema seeding", () => {
 
     assert.ok(source.includes("const missingRows = getMissingStaticRows("));
     assert.ok(source.includes('SELECT route_id, model_family, line_value, is_default_route, is_default_nano_banana_line FROM image_routes'));
+    assert.ok(source.includes("image-routes-nano-banana-family-reconciliation"));
+    assert.ok(source.includes('"nano-banana-pro", "nano-banana", false'));
+    assert.ok(source.includes('"gemini-nano-banana-3", "nano-banana-3", true'));
   });
 
   it("skips existing IDs and family-line duplicates without changing existing defaults", () => {

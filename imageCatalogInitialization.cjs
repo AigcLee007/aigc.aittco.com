@@ -11,7 +11,7 @@ const ensureCatalogInitializationSchema = async (pool) => {
 
 const initializeCatalogOnce = async (
   connection,
-  { catalogName, countSql, seed },
+  { catalogName, countSql, seed, seedAlways = false },
 ) => {
   const [claim] = await connection.execute(
     `INSERT IGNORE INTO ${INITIALIZATION_TABLE} (catalog_name) VALUES (?)`,
@@ -19,8 +19,12 @@ const initializeCatalogOnce = async (
   );
   if (Number(claim?.affectedRows || 0) !== 1) return false;
 
-  const [countRows] = await connection.execute(countSql);
-  if (Number(countRows?.[0]?.total || 0) === 0) await seed();
+  if (seedAlways) {
+    await seed();
+  } else {
+    const [countRows] = await connection.execute(countSql);
+    if (Number(countRows?.[0]?.total || 0) === 0) await seed();
+  }
 
   await connection.execute(
     `UPDATE ${INITIALIZATION_TABLE} SET initialized_at = UTC_TIMESTAMP(3) WHERE catalog_name = ?`,

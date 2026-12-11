@@ -77,3 +77,15 @@ test('an existing initialization marker prevents another application instance fr
   assert.equal(seedCount, 0);
   assert.equal(connection.state.initialized, false);
 });
+
+test('a one-time reconciliation can run against an existing populated catalog', async () => {
+  const connection = createConnection({ initialCount: 4 });
+  let seedCount = 0;
+  await initializeCatalogOnce(connection, {
+    catalogName: 'image-models-reconcile',
+    seedAlways: true,
+    seed: async () => { seedCount += 1; },
+  });
+  assert.equal(seedCount, 1);
+  assert.equal(connection.state.initialized, true);
+});

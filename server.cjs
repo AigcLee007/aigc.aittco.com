@@ -40,12 +40,13 @@ const {
 } = require("./imageRouteCompatibility.cjs");
 const { getSeedreamSizeError, getGptImageQualityFields } = require("./seedreamImagePolicy.cjs");
 const { isGptImageCompatibleModel } = require("./imageModelCompatibility.cjs");
+const { isGptImageAnimationRoute, getGptImageAnimationFields } = require("./gptImageAnimationPolicy.cjs");
 const {
   isHiggsfieldImageModel, isHiggsfieldImageRoute, hasHiggsfieldImageKey,
   buildHiggsfieldImageInput, submitHiggsfieldImage, pollHiggsfieldImage,
 } = require("./higgsfieldImageApi.cjs");
 const {
-  MODEL_ID: MIDJOURNEY_IMAGE_MODEL, isMidjourneyImageRoute, getMidjourneyApiKey,
+  MODEL_ID: MIDJOURNEY_IMAGE_MODEL, DISCOUNT_ROUTE_ID, isMidjourneyImageRoute, getMidjourneyApiKey,
   isMidjourneyRouteReady, buildMidjourneyInput, submitMidjourneyImage, pollMidjourneyImage,
 } = require("./midjourneyImageApi.cjs");
 const {
@@ -265,9 +266,6 @@ const resolveImageRoute = async (routeId, { includeInactive = false, routeFamily
   if (routeFamily === MIDJOURNEY_IMAGE_MODEL && fallbackRoute.modelFamily !== routeFamily) return null;
   if (routeFamily === METASO_IMAGE_MODEL && !isMetasoImageRoute(fallbackRoute)) return null;
 
-  if ((isHiggsfieldImageModel(routeFamily) || routeFamily === MIDJOURNEY_MODEL_ID) && fallbackRoute.modelFamily !== routeFamily) return null;
-  if (routeFamily === METASO_IMAGE_MODEL && !isMetasoImageRoute(fallbackRoute)) return null;
-
   return getImageRouteById(fallbackRoute.id, {
     includeInactive,
     includeSecrets: true,
@@ -329,6 +327,11 @@ const toPublicImageRouteSizeOverrides = (overrides) => {
       rawValue?.pointCost !== null &&
       rawValue?.pointCost !== "";
     const pointCost = hasPointCost ? toPointNumber(rawValue.pointCost, 0) : null;
+    const parsedInputImagePointCost = Number.parseFloat(String(rawValue?.inputImagePointCost ?? ""));
+    const inputImagePointCost =
+      Number.isFinite(parsedInputImagePointCost) && parsedInputImagePointCost >= 0
+        ? parsedInputImagePointCost
+        : null;
     if (!normalizeRouteSizeKey(key)) {
       return accumulator;
     }
@@ -683,7 +686,7 @@ const resolveRequestedImageModel = async (requestBody = {}) => {
     return getImageModelById(modelId, { includeInactive: true });
   }
   if (['Midjourney v8.2-特惠', 'mj-v8.2'].includes(requestBody?.model)) {
-    return getImageModelById(MIDJOURNEY_MODEL_ID, { includeInactive: true });
+    return getImageModelById(MIDJOURNEY_IMAGE_MODEL, { includeInactive: true });
   }
   return getImageModelByRequestModel(requestBody?.model, { includeInactive: true });
 };
