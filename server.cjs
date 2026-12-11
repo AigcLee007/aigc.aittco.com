@@ -196,7 +196,6 @@ const {
   cleanupExpiredLocalAssets,
 } = require("./generatedAssetService.cjs");
 const { toPointNumber } = require("./pointMath.cjs");
-const { getRoutePointCost } = require("./imageRoutePricing.cjs");
 const {
   getGeminiSingleImageRequestError,
 } = require("./imageRequestCount.cjs");
