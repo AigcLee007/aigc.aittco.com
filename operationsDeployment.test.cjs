@@ -1,6 +1,63 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+
+test('the MySQL-configured server syncs Midjourney and serves health checks on startup', async () => {
+  const readyMarker = 'Startup health check passed';
+  const child = spawn(process.execPath, ['-e', `
+    const net = require('node:net');
+    const db = require('./db.cjs');
+    db.isMySqlConfigured = () => true;
+    const models = require('./imageModelStore.cjs');
+    const routes = require('./imageRouteStore.cjs');
+    const createdModels = [];
+    const createdRoutes = [];
+    models.getImageModelById = async () => null;
+    models.createManagedImageModel = async model => createdModels.push(model.id);
+    routes.getImageRouteById = async () => null;
+    routes.createManagedImageRoute = async route => createdRoutes.push(route.id);
+
+    const listen = net.Server.prototype.listen;
+    net.Server.prototype.listen = function (...args) {
+      this.once('listening', async () => {
+        try {
+          const response = await fetch('http://127.0.0.1:' + this.address().port + '/api/health');
+          const body = await response.json();
+          if (createdModels.includes('midjourney-v8.2-tehui')
+              && createdRoutes.includes('midjourney-v8.2-osodm-wending')
+              && response.ok && body.status === 'ok') {
+            console.log(${JSON.stringify(readyMarker)});
+          } else {
+            console.error('Unexpected startup health response', response.status, body);
+            process.exitCode = 1;
+          }
+        } catch (error) {
+          console.error(error);
+          process.exitCode = 1;
+        }
+      });
+      return listen.apply(this, args);
+    };
+
+    process.argv[1] = require.resolve('./server.cjs');
+    require('node:module').runMain();
+  `], {
+    env: { ...process.env, PORT: '0', MYSQL_URL: '', MYSQL_HOST: '', MYSQL_USER: '', MYSQL_DATABASE: '' },
+    timeout: 15000,
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', chunk => {
+    stdout += chunk;
+    if (stdout.includes(readyMarker)) child.kill();
+  });
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  await once(child, 'close');
+  assert.ok(stdout.includes(readyMarker), stderr || stdout);
+});
+
 test('deployment bounds logs, includes telemetry modules, and mounts only read-only host metrics',()=>{
   const compose=fs.readFileSync('docker-compose.yml','utf8');
   assert.equal((compose.match(/max-size: "10m"/g)||[]).length,2);

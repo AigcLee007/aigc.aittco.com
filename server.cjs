@@ -7601,6 +7601,7 @@ app.get("/{*splat}", (req, res) => {
 if (require.main === module) {
   const startServer = async () => {
     if (operationsDb.isMySqlConfigured()) {
+      const { activateMidjourney } = require("./scripts/activate-midjourney-v82-tehui.cjs");
       const result = await activateMidjourney({ apply: true });
       console.log("[Catalog] Midjourney sync:", result);
     }

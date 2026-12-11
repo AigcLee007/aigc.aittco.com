@@ -242,6 +242,30 @@
       "sortOrder": 8
     },
     {
+      "id": "midjourney-v8.2-tehui",
+      "label": "Midjourney v8.2",
+      "description": "每组四张，16 金币／组；支持最多 5 张参考图",
+      "modelFamily": "midjourney-v8.2-tehui",
+      "routeFamily": "midjourney-v8.2-tehui",
+      "requestModel": "Midjourney-全系列",
+      "selectorCost": 16,
+      "iconKind": "layers",
+      "panelLayout": "default",
+      "sizeBehavior": "passthrough",
+      "defaultSize": "1k",
+      "sizeOptions": [
+        "1k"
+      ],
+      "extraAspectRatios": [
+        "4:5"
+      ],
+      "showSizeSelector": false,
+      "supportsCustomRatio": false,
+      "isActive": true,
+      "isDefaultModel": false,
+      "sortOrder": 10
+    },
+    {
       "id": "higgsfield-soul-2",
       "label": "Higgsfield Soul 2.0",
       "description": "Higgsfield 文生图与单张参考图生成",
