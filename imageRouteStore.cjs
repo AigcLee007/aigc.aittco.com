@@ -602,6 +602,16 @@ const ensureImageRouteSchema = async () => {
             }
           },
         });
+        await initializeCatalogOnce(connection, {
+          catalogName: "image-routes-nano-banana-pro-family-normalization",
+          seedAlways: true,
+          seed: async () => {
+            await connection.execute(
+              "UPDATE image_routes SET model_family = ?, updated_at = ? WHERE model_family = ?",
+              ["nano-banana", nowDb, "nano-banana-pro"],
+            );
+          },
+        });
       });
     })();
   }

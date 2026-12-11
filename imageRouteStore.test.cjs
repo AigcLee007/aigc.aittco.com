@@ -171,6 +171,40 @@ describe("Nano banana 3 managed catalog upgrade", () => {
   });
 });
 
+describe("legacy Nano Banana Pro route family migration", () => {
+  it("moves production-only Nano Banana Pro routes into the current family without changing their configuration", async () => {
+    const { loadStore, changes, rows } = createManagedCatalogHarness();
+    const legacyRoutes = [
+      ["nano-banana-pro-official-t3", "官方T3", "https://api.mouxihub.com", "nano-banana-pro", "Nanobananapro_mouxihub_youzhi", 8],
+      ["nano-banana-pro-official-quality", "官方优质", "https://api.mouxihub.com", "nano-banana-pro", "Nanobananapro_mouxihub_putong", 5],
+      ["nano-banana-pro-banana-dedicated", "香蕉专线", "https://api.pixellelabs.com", "gemini-3-pro-image-preview", "Nanobananapro_pixellelabs", 5],
+      ["nano-banana-pro-discount", "特价线路", "https://rolldek.com", "gemini-3-pro-image-preview", "Nanobananapro_rolldek", 3],
+      ["nano-banana-pro-backup", "备用线路", "https://api.visionary.beer", "nano-banana-pro", "Nanobananapro_visionary", 5],
+      ["nano-banana-pro-backup-v", "备用线路V", "https://vip.aittco.com", "gemini-3-pro-image-preview", "Image_vip", 5],
+    ];
+    for (const [routeId, label, baseUrl, upstreamModel, apiKeyEnv, pointCost] of legacyRoutes) {
+      rows.push({
+        ...rows[0], route_id: routeId, label, model_family: "nano-banana-pro", line_value: label,
+        base_url: baseUrl, upstream_model: upstreamModel, api_key_env: apiKeyEnv,
+        api_key: `managed-key-${routeId}`, point_cost: pointCost, is_default_route: routeId === "nano-banana-pro-discount" ? 1 : 0,
+      });
+    }
+
+    const store = loadStore();
+    const migrated = await store.getImageRouteCatalog();
+
+    for (const [routeId, label, baseUrl, upstreamModel, apiKeyEnv, pointCost] of legacyRoutes) {
+      const route = await store.getImageRouteById(routeId, { includeSecrets: true });
+      expect(route).toMatchObject({
+        label, modelFamily: "nano-banana", baseUrl, upstreamModel, apiKeyEnv, apiKey: `managed-key-${routeId}`, pointCost,
+      });
+      expect(migrated.routes.find((item) => item.id === routeId)?.modelFamily).toBe("nano-banana");
+      expect(changes).toContainEqual({ routeId, columns: ["model_family", "updated_at"] });
+    }
+    expect((await store.getImageRouteById("nano-banana-pro-discount")).isDefaultRoute).toBe(true);
+  });
+});
+
 describe("image route store schema seeding", () => {
   it("preserves the Wukong 8K-only override in managed route reads", async () => {
     const { loadStore } = createManagedCatalogHarness();
