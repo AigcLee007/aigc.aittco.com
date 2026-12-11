@@ -774,6 +774,70 @@
         }
       },
       "sortOrder": 2
+    },
+    {
+      "id": "nano-banana-3-directapi",
+      "label": "DirectAPI",
+      "description": "Nano Banana 3 with 1K, 2K, 4K, and 8K output",
+      "modelFamily": "nano-banana-3",
+      "line": "directapi",
+      "transport": "gemini-native",
+      "mode": "sync",
+      "baseUrl": "https://directapi.dealonhorizon.us",
+      "generatePath": "/v1beta/models/{model}:generateContent",
+      "upstreamModel": "gemini-nano-banana-3",
+      "apiKeyEnv": "IMAGE_ROUTE_NANO_BANANA_3_DIRECTAPI_KEY",
+      "pointCost": 5,
+      "sizeOverrides": {
+        "1k": { "pointCost": 5 },
+        "2k": { "pointCost": 6 },
+        "4k": { "pointCost": 7 },
+        "8k": { "pointCost": 10 }
+      },
+      "isDefaultRoute": true,
+      "sortOrder": 0
+    },
+    {
+      "id": "nano-banana-3-routek",
+      "label": "RouteK 特价",
+      "description": "RouteK Nano Banana 3 特价线路",
+      "modelFamily": "nano-banana-3",
+      "line": "routek",
+      "transport": "gemini-native",
+      "mode": "sync",
+      "baseUrl": "https://routek.ai",
+      "generatePath": "/v1beta/models/{model}:generateContent",
+      "upstreamModel": "gemini-nano-banana-3",
+      "apiKeyEnv": "Nanobanana3_routek",
+      "pointCost": 4,
+      "sizeOverrides": {
+        "1k": { "pointCost": 4 },
+        "2k": { "pointCost": 4.5 },
+        "4k": { "pointCost": 5 },
+        "8k": { "pointCost": 8 }
+      },
+      "sortOrder": 1
+    },
+    {
+      "id": "nano-banana-3-mouxi-official",
+      "label": "官转线路",
+      "description": "Mouxihub Nano Banana 3 官转线路",
+      "modelFamily": "nano-banana-3",
+      "line": "mouxi-official",
+      "transport": "gemini-native",
+      "mode": "sync",
+      "baseUrl": "https://api.mouxihub.com",
+      "generatePath": "/nano-banana/v1beta/models/{model}:generateContent",
+      "upstreamModel": "nano-banana-3",
+      "apiKeyEnv": "Nanobanana3_mouxi",
+      "pointCost": 5,
+      "sizeOverrides": {
+        "1k": { "pointCost": 5 },
+        "2k": { "pointCost": 6 },
+        "4k": { "pointCost": 8 },
+        "8k": { "pointCost": 10 }
+      },
+      "sortOrder": 2
     }
   ]
 }

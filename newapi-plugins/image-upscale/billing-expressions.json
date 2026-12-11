@@ -1,0 +1,4 @@
+{
+  "image-upscale::upscale-standard": "tier(\"standard\", u(\"output_mp\") * 0.03)",
+  "image-upscale::upscale-creative": "tier(\"creative\", u(\"image_count\") * 0.7)"
+}

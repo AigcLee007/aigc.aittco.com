@@ -439,6 +439,7 @@ export const useGenerationLogic = () => {
           resultAssetId,
           isVideo ? 'VIDEO' : (currentNode.type as 'IMAGE' | 'VIDEO'),
           thumbnailSrc,
+          currentNode.generationInfo,
         );
 
         if (!isVideo && (currentNode.batchAutoDownloadOnSuccess === undefined

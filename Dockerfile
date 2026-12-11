@@ -39,6 +39,9 @@ COPY seedreamImagePolicy.cjs ./
 COPY imageModelCompatibility.cjs ./
 COPY imageRouteCompatibility.cjs ./
 COPY visionaryImageApi.cjs ./
+COPY higgsfieldImageApi.cjs ./
+COPY midjourneyImageApi.cjs ./
+COPY metasoImageApi.cjs ./
 COPY imageRouteResolution.cjs ./
 COPY db.cjs ./
 COPY imageRouteStore.cjs ./

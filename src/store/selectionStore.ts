@@ -43,6 +43,9 @@ interface SelectionStore {
   customRatio: string;
   imageSize: string;
   thinkingLevel: string;
+  nanoBananaBackground: 'AUTO' | 'OPAQUE' | 'TRANSPARENT';
+  nanoBananaWebSearch: boolean;
+  nanoBananaLayers: boolean;
   quantity: number;
   videoAspectRatio: string;
   videoDuration: string;
@@ -97,6 +100,9 @@ interface SelectionStore {
   setCustomRatio: (ratio: string) => void;
   setImageSize: (size: string) => void;
   setThinkingLevel: (level: string) => void;
+  setNanoBananaBackground: (background: 'AUTO' | 'OPAQUE' | 'TRANSPARENT') => void;
+  setNanoBananaWebSearch: (enabled: boolean) => void;
+  setNanoBananaLayers: (enabled: boolean) => void;
   setQuantity: (qty: number) => void;
   setVideoAspectRatio: (ratio: string) => void;
   setVideoDuration: (duration: string) => void;
@@ -208,6 +214,9 @@ const partializeSelectionState = (state: SelectionStore) => ({
   customRatio: state.customRatio,
   imageSize: state.imageSize,
   thinkingLevel: state.thinkingLevel,
+  nanoBananaBackground: state.nanoBananaBackground,
+  nanoBananaWebSearch: state.nanoBananaWebSearch,
+  nanoBananaLayers: state.nanoBananaLayers,
   quantity: state.quantity,
   videoAspectRatio: state.videoAspectRatio,
   videoDuration: state.videoDuration,
@@ -304,6 +313,9 @@ export const useSelectionStore = create<SelectionStore>()(
       customRatio: '',
       imageSize: '2k',
       thinkingLevel: 'none',
+      nanoBananaBackground: 'AUTO',
+      nanoBananaWebSearch: false,
+      nanoBananaLayers: false,
       quantity: 1,
       videoAspectRatio: '16:9',
       videoDuration: '4',
@@ -388,6 +400,9 @@ export const useSelectionStore = create<SelectionStore>()(
       setCustomRatio: (val) => set(state => { state.customRatio = val; }),
       setImageSize: (val) => set(state => { state.imageSize = val; }),
       setThinkingLevel: (val) => set(state => { state.thinkingLevel = val; }),
+      setNanoBananaBackground: (val) => set(state => { state.nanoBananaBackground = val; }),
+      setNanoBananaWebSearch: (enabled) => set(state => { state.nanoBananaWebSearch = enabled; }),
+      setNanoBananaLayers: (val) => set(state => { state.nanoBananaLayers = val; }),
       setQuantity: (val) => set(state => {
         state.quantity = [1, 2, 4, 8, 16].includes(Number(val)) ? Number(val) : 1;
       }),

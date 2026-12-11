@@ -652,7 +652,7 @@
   });
   const normalizeSizeKey = (value) => {
     const normalized = String(value || "").trim().toLowerCase();
-    return ["1k", "2k", "4k"].includes(normalized) ? normalized : "";
+    return ["1k", "2k", "4k", "720p", "1080p"].includes(normalized) ? normalized : "";
   };
   const normalizeSizeOverrides = (overrides) => {
     const next = {};
@@ -830,7 +830,7 @@
       route?.sizeOverrides && typeof route.sizeOverrides === "object"
         ? Object.keys(route.sizeOverrides).map((size) => normalizeSizeKey(size)).filter(Boolean)
         : [];
-    if (!overrideKeys.length) return modelOptions;
+    if (!overrideKeys.length || route?.transport === "metaso-image") return modelOptions;
     const filtered = modelOptions.filter((size) => overrideKeys.includes(size));
     return filtered.length ? filtered : overrideKeys;
   };
@@ -1280,20 +1280,42 @@
     const pill = document.getElementById("ratioPill");
     if (!pill) return;
     const model = getCurrentModel();
+    const useModelRatios = ["higgsfield-image", "metaso-image"].includes(getCurrentRoute()?.transport);
     const extraRatios = new Set((model?.extraAspectRatios || []).map((item) => String(item || "").trim()));
-    pill.querySelectorAll(".gemini-only-ratio").forEach((option) => {
+    pill.querySelectorAll(".dropdown-item").forEach((option) => {
       const ratio = String(option.getAttribute("data-value") || "").trim();
-      option.style.display = extraRatios.has(ratio) ? "flex" : "none";
+      const requiresModelRatio = useModelRatios || option.matches(".gemini-only-ratio, .metaso-only-ratio");
+      const visible = !requiresModelRatio || extraRatios.has(ratio);
+      option.style.display = visible ? "" : "none";
     });
 
     const currentRatio = String(pill.getAttribute("data-selected-value") || "16:9").trim();
     const currentOption = pill.querySelector(`.dropdown-item[data-value="${currentRatio}"]`);
     if (currentOption && currentOption.style.display === "none") {
-      const defaultOption = pill.querySelector('.dropdown-item[data-value="16:9"]');
+      const defaultOption = pill.querySelector(useModelRatios ? '.dropdown-item[data-value="1:1"]' : '.dropdown-item[data-value="16:9"]');
       if (defaultOption) {
         selectPill("ratioPill", defaultOption);
       }
     }
+  };
+  const updateCatalogQuantity = () => {
+    const pill = document.getElementById("qtyPill");
+    const transport = getCurrentRoute()?.transport;
+    const higgsfield = transport === "higgsfield-image";
+    const midjourney = transport === "midjourney-proxy";
+    if (!pill) return;
+    pill.querySelectorAll(".dropdown-item").forEach(option => {
+      option.style.display = !higgsfield || ["1", "4"].includes(option.dataset.value) ? "" : "none";
+      option.dataset.originalLabel ||= option.textContent;
+      option.textContent = midjourney ? `${option.dataset.value} 组` : option.dataset.originalLabel;
+    });
+    if (higgsfield && !["1", "4"].includes(pill.dataset.selectedValue)) {
+      const option = pill.querySelector('.dropdown-item[data-value="1"]');
+      if (option) selectPill("qtyPill", option);
+    }
+    const selected = pill.querySelector(".dropdown-item.active");
+    const label = pill.querySelector(".trigger-label");
+    if (selected && label) label.textContent = selected.textContent;
   };
   const updateBrandHeader = () => {
     const currentModel = getCurrentModel();
@@ -1534,6 +1556,7 @@
     renderLineMenu();
     renderSizeMenu();
     updateRatioAvailabilityForModel();
+    updateCatalogQuantity();
     updateBrandHeader();
     updateLegacyAdminVisibility();
     if (typeof window.updateClassicRefUploadHint === "function") {
@@ -2776,14 +2799,16 @@
       const directKeyForTask = shouldUseDirectApiKeyForRoute(route, key) ? key : "";
       const liveTaskId = liveTaskForSlot(0);
       if (typeof window.promoteClassicLiveTask === "function") {
-        window.promoteClassicLiveTask(liveTaskId || taskId, taskId, {
+        const ids = liveTaskIds.length ? liveTaskIds : [taskId];
+        ids.forEach((id, outputIndex) => window.promoteClassicLiveTask(id, taskId, {
           prompt: promptSnapshot,
           size,
           modelLabel: options.modelLabel || "",
           routeLabel: options.routeLabel || "",
           status: "running",
+          outputIndex,
           connectionMessage: data.connection_status ? '连接中断，正在核对任务' : '',
-        });
+        }));
       }
       savePendingTask(
         taskId,
@@ -2863,10 +2888,11 @@
         routeLabel: options.routeLabel || "",
       });
     };
-    const failLiveTask = (message) => {
+    const expectedCount = Math.max(1, Number(options.expectedCount || 1));
+    const failLiveTask = (message, fromSlot = 0) => {
       if (typeof window.failClassicLiveTask !== "function") return;
       const ids = liveTaskIds.length > 0 ? liveTaskIds : [taskId];
-      ids.forEach((liveId) => {
+      ids.slice(fromSlot).forEach((liveId) => {
         window.failClassicLiveTask(liveId, message, {
           taskId,
           prompt: promptSnapshot,
@@ -2894,7 +2920,7 @@
       removePendingTaskFromGallery(normalizedTaskId);
       failLiveTask(message);
       if (canUpdateMainUi(options.runToken, trackUi)) {
-        handleSingleError(message, size);
+        for (let slot = 0; slot < expectedCount; slot++) handleSingleError(message, size);
       }
     };
     const scheduleNextPoll = () => {
@@ -2940,6 +2966,14 @@
           const resultMeta = { createdAt: Date.parse(rawJson.created_at || rawJson.createdAt || '') || undefined, completedAt,
             storageStatus: rawJson.storage_status || '', cloudExpiresAt: completedAt ? completedAt + 4 * 60 * 60 * 1000 : 0 };
           const uiSettlements = window.classicImageJobUiSettlements || (window.classicImageJobUiSettlements = new Map());
+          const slotCountKey = `${sessionAtStart}:${resultTaskId}:outputs:${options.runToken || 0}`;
+          if (rawJson.modelId === "midjourney-v8.2" && imageUrls.length > expectedCount &&
+            canUpdateMainUi(options.runToken, trackUi) && !uiSettlements.has(slotCountKey)) {
+            const extra = imageUrls.length - expectedCount;
+            totalBatchSize += extra;
+            activeTasksCount += extra;
+            uiSettlements.set(slotCountKey, Date.now());
+          }
           imageUrls.forEach((imageUrl, slot) => {
             const liveId = liveTaskForSlot(slot);
             const previous = typeof classicLiveTasks !== 'undefined' && classicLiveTasks.find(task =>
@@ -2965,6 +2999,13 @@
               void saveToHistory(imageUrl, promptSnapshot, previewUrl, metadata);
             }
           });
+          if (imageUrls.length < expectedCount) {
+            const message = "任务未返回全部图片";
+            failLiveTask(message, imageUrls.length);
+            if (canUpdateMainUi(options.runToken, trackUi)) {
+              for (let slot = imageUrls.length; slot < expectedCount; slot++) handleSingleError(message, size);
+            }
+          }
           if (isHistoryCurrent() && isManagedJob && String(rawJson.storage_status || '').toLowerCase() === 'pending' && typeof scheduleClassicAssetFinalization === 'function') {
             scheduleClassicAssetFinalization(resultTaskId, { ownerId: window.classicImageJobOwner || '', session: sessionAtStart,
               liveTaskIds, prompt: promptSnapshot, size, modelLabel: options.modelLabel, routeLabel: options.routeLabel, completedAt: rawJson.completed_at, createdAt: rawJson.created_at });
@@ -3197,6 +3238,53 @@
       });
     };
 
+    if (selectedRoute.transport === "metaso-image" && normalizedRefImages.length > 3) {
+      showSoftToast("MiniMax H3 每次最多使用三张参考图");
+      activeTasksCount = 0;
+      clearInterval(progressInterval);
+      if (bar) bar.style.display = "none";
+      releaseSubmitButton("");
+      return;
+    }
+
+    if (selectedRoute.transport === "higgsfield-image") {
+      const referenceLimit = selectedModel.id === "higgsfield-soul-2" ? 1 : 0;
+      if (normalizedRefImages.length > referenceLimit) {
+        showSoftToast(referenceLimit ? "Higgsfield Soul 2.0 每次仅支持一张参考图" : "请移除参考图后使用 Higgsfield Soul Cinema");
+        activeTasksCount = 0;
+        clearInterval(progressInterval);
+        if (bar) bar.style.display = "none";
+        releaseSubmitButton("");
+        return;
+      }
+      const liveTaskIds = Array.from({ length: batchSize }, (_, index) => createLiveTask(index + 1)).filter(Boolean);
+      const editing = normalizedRefImages.length > 0;
+      submitSingleTask({
+        model: requestModel,
+        modelId: selectedModel.id,
+        routeId: selectedRoute.id,
+        prompt: promptWithoutAr,
+        aspect_ratio: ratio,
+        image_size: normalizedRequestSize,
+        n: batchSize,
+        ...(editing ? { images: normalizedRefImages } : {}),
+      }, key, size, 1, {
+        route: selectedRoute,
+        modelId: selectedModel.id,
+        model: requestModel,
+        endpoint: editing ? "/api/edit" : CONFIG.submitUrl,
+        expectedCount: batchSize,
+        liveTaskIds,
+        runToken,
+        trackUi: true,
+        promptSnapshot: promptBaseText,
+        modelLabel,
+        routeLabel,
+        onSubmitSettled: createSubmitSettledTracker(1),
+      });
+      return;
+    }
+
     if (isGeminiNativeSyncRoute(selectedRoute)) {
       const markSubmitSettled = createSubmitSettledTracker(batchSize);
       for (let taskIndex = 0; taskIndex < batchSize; taskIndex++) {
@@ -3293,7 +3381,9 @@
     if (normalizedRefImages.length > 0) {
       const isDoubaoModel = String(selectedModel?.sizeBehavior || "").startsWith("doubao");
       const isGrokModel = String(requestModel || "").startsWith("grok-");
-      if (isDoubaoModel) {
+      if (["midjourney-proxy", "metaso-image"].includes(selectedRoute.transport)) {
+        payloadBase.images = normalizedRefImages;
+      } else if (isDoubaoModel) {
         payloadBase.image = rawBase64Images.slice();
       } else if (isGrokModel) {
         const grokRefMode =

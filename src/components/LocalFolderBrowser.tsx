@@ -13,7 +13,7 @@ const formatTime = (ms: number) => {
 
 // Shows the images already saved in the chosen folder. Webpages cannot open
 // the folder itself, so this lists its files in the page instead.
-export const LocalFolderBrowser = ({ folderName, onClose }: { folderName: string; onClose: () => void }) => {
+export const LocalFolderBrowser = ({ folderName, folderPath, onClose }: { folderName: string; folderPath?: string; onClose: () => void }) => {
   const [items, setItems] = useState<Array<LocalFolderImage & { url: string }> | null>(null);
   const [active, setActive] = useState<(LocalFolderImage & { url: string }) | null>(null);
 
@@ -41,7 +41,7 @@ export const LocalFolderBrowser = ({ folderName, onClose }: { folderName: string
         <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
           <div className="min-w-0">
             <div className="text-sm font-medium text-white">已保存的图片</div>
-            <div className="truncate text-xs text-gray-500">文件夹：{folderName} · 最近 60 张</div>
+            <div className="truncate text-xs text-gray-500">文件夹：{folderPath || folderName} · 最近 60 张</div>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-gray-400 hover:bg-white/10 hover:text-white" aria-label="关闭"><X size={16} /></button>
         </div>
@@ -60,7 +60,7 @@ export const LocalFolderBrowser = ({ folderName, onClose }: { folderName: string
           )}
         </div>
         <div className="border-t border-white/10 px-4 py-2.5 text-[11px] text-gray-500">
-          网页无法直接打开电脑上的文件夹。要在资源管理器里找到这些文件，请打开你选择的「{folderName}」文件夹。
+          网页无法直接打开电脑上的文件夹。要在资源管理器里找到这些文件，请打开 {folderPath ? <span className="text-gray-300">{folderPath}</span> : <>你选择的「{folderName}」文件夹</>}。
         </div>
       </div>
       {active && (

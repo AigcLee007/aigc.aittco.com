@@ -6,6 +6,14 @@ const imageJobContext = new AsyncLocalStorage();
 const statusError = (message, status = 500) => Object.assign(new Error(message), {status});
 const positive = (value, fallback) => Number.isFinite(Number(value)) && Number(value)>0 ? Number(value) : fallback;
 const terminal = job => ['succeeded','failed'].includes(job?.status);
+const publicGenerationInfo = value => {
+  if (!value || value.source !== 'generated') return undefined;
+  const info = {source:'generated'};
+  for (const key of ['modelId','modelName','routeId','routeLabel','recordId','outputSize','aspectRatio']) {
+    if (typeof value[key] === 'string' && value[key].trim()) info[key] = value[key].trim().slice(0,256);
+  }
+  return info;
+};
 const state = payload => String(payload?.status || payload?.state || payload?.data?.status || payload?.data?.state || '').trim().toUpperCase();
 const readProgress = (payload, depth=0) => {
   if(!payload || typeof payload!=='object' || depth>4)return undefined;
@@ -184,6 +192,7 @@ function createImageJobService(options = {}) {
   const publicStatus = job => job.status==='running' ? ['QUEUED','IN_QUEUE'].includes(job.upstreamStatus) ? 'queued' : 'processing' : job.status;
   const ack = job => ({id:job.taskId,task_id:job.taskId,request_id:job.requestId,status:publicStatus(job),progress:job.progress||0,results:[],created_at:job.createdAt});
   const publicJob = job => ({...ack(job),...smallPayload(job,job.resultUrls||[]),
+    ...(job.generationInfo ? { generationInfo: publicGenerationInfo(job.generationInfo) } : {}),
     clientRequestId:job.requestId,clientLiveTaskIds:job.clientLiveTaskIds||[],
     prompt:job.prompt||'',model:job.model||null,modelId:job.modelId||null,routeId:job.routeId||null,
     outputSize:job.outputSize||null,aspectRatio:job.aspectRatio||null,uiMode:job.uiMode||'canvas',
@@ -195,7 +204,7 @@ function createImageJobService(options = {}) {
   });
   // Source addresses must not reach the browser unless fast transfer is on:
   // until a copy is saved, standard mode serves the image from our own address.
-  const isSourceUrl = url => typeof url==='string' && /^https?:///i.test(url);
+  const isSourceUrl = url => typeof url==='string' && /^https?:\/\//i.test(url);
   const exposed = async (view, job) => {
     if (!view) return view;
     const fast = (job?.storageMode==='speed') || view.storage_mode==='speed';
@@ -291,7 +300,7 @@ function createImageJobService(options = {}) {
     let prepared={payload:smallPayload(payload,urls),resultUrls:urls,previewUrl:null,storageStatus:'external'};
     let storageError=null;
     if(assets) {
-      try { prepared=await assets.prepare({payload,resultUrls:urls,context:{userId:known.userId,taskId:id},onSaved:callback,storageMode:known.storageMode,forceKeep:known.endpoint==='/api/upscale'}); }
+      try { prepared=await assets.prepare({payload,resultUrls:urls,context:{userId:known.userId,taskId:id},onSaved:callback,storageMode:known.storageMode,forceKeep:known.endpoint==='/api/upscale'||options.forceKeepAsset?.(known)===true}); }
       catch(error) { storageError=String(error.message||'Image save failed').slice(0,1000); prepared={payload:{},resultUrls:urls.filter(url=>!/^data:/i.test(url)),storageStatus:'failed'}; }
     } else if(urls.some(url=>/^data:/i.test(url))) {
       prepared={payload:{},resultUrls:urls.filter(url=>!/^data:/i.test(url)),storageStatus:'failed'};storageError='Image storage is unavailable';
@@ -445,7 +454,7 @@ function createImageJobService(options = {}) {
       observeOperations(job,{events:false});
       if(resumedAssetJobs.has(job.taskId))continue;resumedAssetJobs.add(job.taskId);
       try {
-        await assets.prepare({payload:job.payload,resultUrls:job.resultUrls,context:{userId:job.userId,taskId:job.taskId},storageMode:job.storageMode,forceKeep:job.endpoint==='/api/upscale',onSaved:async update=>{
+        await assets.prepare({payload:job.payload,resultUrls:job.resultUrls,context:{userId:job.userId,taskId:job.taskId},storageMode:job.storageMode,forceKeep:job.endpoint==='/api/upscale'||options.forceKeepAsset?.(job)===true,onSaved:async update=>{
           await publishAssetUpdate(job.taskId,update,job.resultUrls);
         }});
       }catch(error){warn(error);await persist(job.taskId,{storageStatus:'failed',storageError:String(error.message).slice(0,1000)});}

@@ -1,14 +1,80 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import imageModelCatalog from '../config/imageModels.json';
+import imageRouteCatalog from '../config/imageRoutes.json';
 import ImageFormConfig from './ImageFormConfig';
 import { useSelectionStore } from '../src/store/selectionStore';
 
+const stubCatalogFetch = () => vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+  const url = String(input);
+  const catalog = url.includes('/image-models/catalog') ? imageModelCatalog : imageRouteCatalog;
+  return new Response(JSON.stringify(catalog), { status: 200 });
+}));
+
+beforeEach(() => stubCatalogFetch());
+afterEach(() => vi.unstubAllGlobals());
+
 describe('ImageFormConfig transfer controls', () => {
-  it('shows fast transfer and auto download beside the line, without format, compression or moderation', () => {
+  it('shows fast transfer and auto download beside the line, without format, compression or moderation', async () => {
     useSelectionStore.setState({ imageModel: 'gpt-image-2.5-sunburst', autoDownloadOnSuccess: true } as any);
     render(<ImageFormConfig />);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(screen.getByRole('switch', { name: '极速传输' })).toBeTruthy();
     expect((screen.getByLabelText('自动下载') as HTMLInputElement).checked).toBe(true);
     for (const removed of ['格式', '压缩率', '审核强度']) expect(screen.queryByText(removed)).toBeNull();
+  });
+
+  it('shows RouteK background settings and disables layers without a reference image', async () => {
+    useSelectionStore.setState({
+      imageModel: 'nano-banana-3',
+      imageLine: 'routek',
+      imageSize: '2k',
+      nanoBananaBackground: 'TRANSPARENT',
+      nanoBananaWebSearch: true,
+      referenceImages: [],
+    } as any);
+    render(<ImageFormConfig />);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    expect(screen.getByText('背景')).toBeTruthy();
+    expect(screen.getByText('透明')).toBeTruthy();
+    expect((screen.getByLabelText('网页搜索') as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText('推理强度')).toBeTruthy();
+    expect((screen.getByLabelText('分层输出') as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it('keeps RouteK layer surcharge at its base size price', async () => {
+    useSelectionStore.setState({
+      imageModel: 'nano-banana-3',
+      imageLine: 'routek',
+      imageSize: '2k',
+      quantity: 1,
+      nanoBananaLayers: true,
+      referenceImages: ['reference-image'],
+    } as any);
+    render(<ImageFormConfig />);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    expect(screen.getAllByText(/4\.5/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/含分层 \+3/)).toBeNull();
+  });
+
+  it('uses RouteK thinking levels and relies on its documented layer transparency controls', async () => {
+    stubCatalogFetch();
+    useSelectionStore.setState({
+      imageModel: 'nano-banana-3',
+      imageLine: 'routek',
+      imageSize: '2k',
+      thinkingLevel: 'MINIMAL',
+      nanoBananaLayers: true,
+      referenceImages: ['reference-image'],
+    } as any);
+    render(<ImageFormConfig />);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    expect(screen.getByRole('button', { name: /MINIMAL/ }).textContent).toContain('MINIMAL');
+    expect(screen.getByText('背景')).toBeTruthy();
+    expect((screen.getByLabelText('分层输出') as HTMLInputElement).disabled).toBe(false);
+    expect(screen.getAllByText(/4\.5/).length).toBeGreaterThanOrEqual(2);
   });
 });

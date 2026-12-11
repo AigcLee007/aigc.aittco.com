@@ -11,7 +11,11 @@ const {
   withTransaction,
 } = require("./db.cjs");
 
-const VALID_TRANSPORTS = new Set(["openai-image", "gemini-native"]);
+const { MODEL_ID: MIDJOURNEY_IMAGE_MODEL, TRANSPORT: MIDJOURNEY_IMAGE_TRANSPORT, isMidjourneyImageRoute, isMidjourneyRouteReady } = require("./midjourneyImageApi.cjs");
+const { MODEL_ID: METASO_MODEL, UPSTREAM_MODEL: METASO_UPSTREAM_MODEL, TRANSPORT: METASO_TRANSPORT,
+  ORIGIN: METASO_ORIGIN, GENERATE_PATH: METASO_GENERATE_PATH, TASK_PATH: METASO_TASK_PATH,
+  API_KEY_ENV: METASO_API_KEY_ENV, hasMetasoImageKey, isMetasoImageRoute, isMetasoRouteReady } = require("./metasoImageApi.cjs");
+const VALID_TRANSPORTS = new Set(["openai-image", "gemini-native", "higgsfield-image", MIDJOURNEY_IMAGE_TRANSPORT, METASO_TRANSPORT]);
 const VALID_MODES = new Set(["async", "sync"]);
 const DEFAULT_SUPPORTED_QUALITIES = ["auto", "low", "medium", "high", "xhigh", "max"];
 const VALID_SUPPORTED_QUALITIES = new Set(DEFAULT_SUPPORTED_QUALITIES);
@@ -65,7 +69,7 @@ const stringifySupportedQualities = (value) =>
 const trimTrailingSlash = (value = "") => trimToString(value).replace(/\/+$/, "");
 const normalizeSizeKey = (value = "") => {
   const normalized = trimToString(value).toLowerCase();
-  return ["1k", "2k", "4k"].includes(normalized) ? normalized : "";
+  return ["1k", "2k", "4k", "8k", "720p", "1080p"].includes(normalized) ? normalized : "";
 };
 const normalizeSizeOverrides = (value) => {
   let source = value;
@@ -243,16 +247,17 @@ const mapRowToRoute = (row, { includeSecrets = false } = {}) =>
     upstreamModel: trimToString(row.upstream_model || ""),
     useRequestModel: parseBoolean(row.use_request_model, false),
     allowUserApiKeyWithoutLogin: parseBoolean(row.allow_user_api_key_without_login, false),
-    apiKeyEnv: trimToString(row.api_key_env || ""),
-    pointCost: parsePoint(row.point_cost, 0),
+    apiKeyEnv: row.transport === METASO_TRANSPORT ? METASO_API_KEY_ENV : trimToString(row.api_key_env || ""),
+    pointCost: parsePoint(row.point_cost, 0) || (row.transport === MIDJOURNEY_IMAGE_TRANSPORT
+      ? parsePoint(process.env.MOUXIHUB_MIDJOURNEY_POINT_COST, 0) : 0),
     sizeOverrides: getMergedSizeOverrides(row),
     supportedQualities: getMergedSupportedQualities(row),
-    resultKind: normalizeResultKind(row.result_kind, row.base_url),
+    resultKind: row.transport === MIDJOURNEY_IMAGE_TRANSPORT ? "inline" : normalizeResultKind(row.result_kind, row.base_url),
     sortOrder: parseInteger(row.sort_order, 0),
     isActive: parseBoolean(row.is_active, true),
     isDefaultRoute: parseBoolean(row.is_default_route, false),
     isDefaultNanoBananaLine: parseBoolean(row.is_default_nano_banana_line, false),
-    hasApiKey: Boolean(trimToString(row.api_key || "")),
+    hasApiKey: row.transport === METASO_TRANSPORT ? hasMetasoImageKey() : Boolean(trimToString(row.api_key || "")),
     createdAt: row.created_at ? fromDbDateTime(row.created_at) : null,
     updatedAt: row.updated_at ? fromDbDateTime(row.updated_at) : null,
     ...(includeSecrets ? { apiKey: trimToString(row.api_key || "") } : {}),
@@ -529,7 +534,9 @@ const getImageRouteById = async (
 
 const getImageRoutePricing = async () => {
   const catalog = await getImageRouteCatalog();
-  return catalog.routes.map((route) => ({
+  return catalog.routes
+    .filter(route => !isMidjourneyImageRoute(route) || isMidjourneyRouteReady(route))
+    .filter(route => !isMetasoImageRoute(route) || isMetasoRouteReady(route)).map((route) => ({
     routeId: route.id,
     label: route.label,
     line: route.line,
@@ -589,7 +596,7 @@ const validateRoutePayload = (input = {}, { partial = false } = {}) => {
   if (!partial || Object.prototype.hasOwnProperty.call(input, "transport")) {
     const transport = trimToString(input.transport || "openai-image");
     if (!VALID_TRANSPORTS.has(transport)) {
-      throw new Error("Transport must be openai-image or gemini-native");
+      throw new Error(`Transport must be one of: ${[...VALID_TRANSPORTS].join(", ")}`);
     }
     next.transport = transport;
   }
@@ -737,6 +744,29 @@ const validateResolvedRouteConfig = (payload) => {
         "Gemini native routes must define upstreamModel, configure size override models, or enable useRequestModel",
       );
     }
+  }
+
+  if (transport === "higgsfield-image" && (
+    mode !== "async" || !["higgsfield-soul-2", "higgsfield-soul-cinema"].includes(payload.model_family)
+  )) {
+    throw new Error("Higgsfield image routes require an asynchronous Soul model");
+  }
+
+  if (transport === MIDJOURNEY_IMAGE_TRANSPORT && (
+    mode !== "async" || payload.model_family !== MIDJOURNEY_IMAGE_MODEL ||
+    payload.base_url !== "https://api.mouxihub.com" || generatePath !== "/mj-fast/mj/submit/imagine" ||
+    taskPath !== "/mj-fast/mj/task/{taskId}/fetch" || Object.keys(sizeOverrides).length
+  )) {
+    throw new Error("Midjourney requires the Mouxihub Fast Imagine and task fetch routes in async mode");
+  }
+
+  if ((transport === METASO_TRANSPORT || payload.model_family === METASO_MODEL) && (
+    transport !== METASO_TRANSPORT || payload.model_family !== METASO_MODEL || mode !== "async" ||
+    payload.base_url !== METASO_ORIGIN || generatePath !== METASO_GENERATE_PATH ||
+    payload.edit_path !== METASO_GENERATE_PATH || taskPath !== METASO_TASK_PATH ||
+    upstreamModel !== METASO_UPSTREAM_MODEL || useRequestModel || hasSizeOverrideModel(sizeOverrides)
+  )) {
+    throw new Error("MiniMax H3 图片线路须使用秘塔官方异步生图接口和模型");
   }
 
   if (allowUserApiKeyWithoutLogin && (transport !== "openai-image" || mode !== "async")) {

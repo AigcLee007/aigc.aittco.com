@@ -13,6 +13,51 @@ import { imageResultStore } from '../services/imageResultStore';
 import { recoverCanvasResult } from '../services/canvasResultIdentity';
 import { fetchGenerationRecords } from '../services/generationRecordService';
 import { canvasHistoryPreviewUpdates, isRetainedPreview } from '../services/canvasHistoryPreviews';
+import { canvasGenerationInfoUpdates, sanitizeGenerationInfo } from '../services/imageGenerationInfo';
+import { findCanvasFreePositions } from '../utils/canvasPlacement';
+import type { NodeData } from '../../types';
+
+function addMidjourneyResultNodes(anchor: NodeData, urls: string[], taskId: string) {
+  const state = useCanvasStore.getState();
+  if (!state.nodes.some(node => node.id === anchor.id && node.loading)) return [];
+  const missing = urls.flatMap((url, index) => {
+    if (index === 0) return [];
+    const id = `${anchor.id}-midjourney-${index}`;
+    return state.nodes.some(node => node.id === id) ? [] : [{ id, url, index }];
+  });
+  if (!missing.length) return [];
+  const { width, height } = anchor;
+  const positions = findCanvasFreePositions(state.nodes, missing.map(() => ({ width, height })), anchor);
+  return missing.map(({ id, index, url }, position) => {
+    const node: NodeData = {
+      ...anchor, ...positions[position], id, taskId, src: '', assetId: undefined, thumbnailSrc: undefined,
+      generationResultIndex: index, generationResultSrc: url, history: [], historyIndex: 0,
+    };
+    state.addNode(node, true);
+    return node;
+  });
+}
+
+function addNanoBananaLayerNodes(anchor: NodeData, urls: string[], taskId: string) {
+  const state = useCanvasStore.getState();
+  if (!state.nodes.some(node => node.id === anchor.id && node.loading)) return [];
+  const missing = urls.flatMap((url, index) => {
+    if (index === 0) return [];
+    const id = `${anchor.id}-layer-${index}`;
+    return state.nodes.some(node => node.id === id) ? [] : [{ id, url, index }];
+  });
+  if (!missing.length) return [];
+  const { width, height } = anchor;
+  const positions = findCanvasFreePositions(state.nodes, missing.map(() => ({ width, height })), anchor);
+  return missing.map(({ id, index, url }, position) => {
+    const node: NodeData = {
+      ...anchor, ...positions[position], id, taskId, src: '', assetId: undefined, thumbnailSrc: undefined,
+      generationResultIndex: index, generationResultSrc: url, history: [], historyIndex: 0,
+    };
+    state.addNode(node, true);
+    return node;
+  });
+}
 
 export const useGlobalPolling = (
   apiKey: string | undefined,
@@ -50,6 +95,19 @@ export const useGlobalPolling = (
   }, [waitingImages, onUpdateGeneration, toastError]);
 
   useEffect(() => {
+    const metadata = (event: Event) => {
+      const { nodeIds, owner, clientRequestId, generationInfo: rawInfo } = (event as CustomEvent).detail;
+      const generationInfo = sanitizeGenerationInfo(rawInfo);
+      if (!generationInfo) return;
+      for (const id of nodeIds) {
+        const state = useCanvasStore.getState();
+        const node = state.nodes.find(item => item.id === id);
+        if (!node || (node.generationOwnerId && node.generationOwnerId !== owner)
+          || (node.clientRequestId && node.clientRequestId !== clientRequestId)
+          || (node.generationInfo && node.generationInfo.source !== 'generated')) continue;
+        state.updateNode(id, { generationInfo }, true);
+      }
+    };
     const submitting = (event: Event) => {
       const { nodeIds, clientRequestId, owner } = (event as CustomEvent).detail;
       nodeIds.forEach((id: string) => useCanvasStore.getState().updateNode(id, {
@@ -58,7 +116,8 @@ export const useGlobalPolling = (
       }, true));
     };
     window.addEventListener('image-job-submitting', submitting);
-    return () => window.removeEventListener('image-job-submitting', submitting);
+    window.addEventListener('image-job-metadata', metadata);
+    return () => { window.removeEventListener('image-job-submitting', submitting); window.removeEventListener('image-job-metadata', metadata); };
   }, []);
 
   useEffect(() => {
@@ -75,7 +134,7 @@ export const useGlobalPolling = (
         setOwnerId(owner);
         if (Date.now() - lastPreviewCheck > 120000) {
           const taskIds = [...new Set(useCanvasStore.getState().nodes.filter(node => node.generationOwnerId === owner
-            && node.taskId?.startsWith('job-') && !node.loading && !isRetainedPreview(node.thumbnailSrc)).map(node => node.taskId!))];
+            && node.taskId && !node.loading && (!isRetainedPreview(node.thumbnailSrc) || !node.generationInfo?.modelName || !node.generationInfo?.routeLabel)).map(node => node.taskId!))];
           if (taskIds.length) {
             lastPreviewCheck = Date.now();
             void (async () => {
@@ -85,6 +144,8 @@ export const useGlobalPolling = (
                 if (!active || session !== getStoredAuthSessionToken()) return;
                 canvasHistoryPreviewUpdates(useCanvasStore.getState().nodes, result.records, owner)
                   .forEach(({ id, thumbnailSrc }) => useCanvasStore.getState().updateNode(id, { thumbnailSrc }, true));
+                canvasGenerationInfoUpdates(useCanvasStore.getState().nodes, result.records, owner)
+                  .forEach(({ id, generationInfo }) => useCanvasStore.getState().updateNode(id, { generationInfo }, true));
               }
             })().catch(() => {});
           }
@@ -98,6 +159,7 @@ export const useGlobalPolling = (
             if (existing.loading && (!existing.generationOwnerId || existing.generationOwnerId === owner)) state.updateNode(id, {
               clientRequestId: request.requestId, generationOwnerId: owner, generationStartedAt: request.createdAt,
               taskId: request.taskId || `request-${request.requestId}`,
+              ...(request.generationInfo ? { generationInfo: request.generationInfo } : {}),
             }, true);
             continue;
           }
@@ -105,6 +167,7 @@ export const useGlobalPolling = (
             width: 512, height: 512, opacity: 1, locked: false, loading: true, src: '', prompt: request.prompt,
             clientRequestId: request.requestId, generationOwnerId: owner, generationStartedAt: request.createdAt,
             taskId: request.taskId || `request-${request.requestId}`, history: [], historyIndex: 0,
+            generationInfo: request.generationInfo,
           }, true);
         }
         const data = await fetchWithTimeout('/api/image-jobs?uiMode=canvas&limit=100', { headers },
@@ -131,15 +194,20 @@ export const useGlobalPolling = (
             if (node.loading || node.generationConnectionStatus === 'recovering' || node.generationConnectionStatus === 'unconfirmed' || (node.generationConnectionStatus === 'result-unavailable' && job.images?.length)) state.updateNode(node.id, { taskId, loading: true, error: false }, true);
             // Persistence removes oversized/malformed sources. Recover only the
             // original result identity; an edited local image keeps its own asset.
-            const originalAssetId = imageResultStore.resultId(owner, taskId, node.generationResultIndex || 0);
+            const liveSlot = liveIds.indexOf(node.id);
+            const originalAssetId = imageResultStore.resultId(owner, taskId, node.generationResultIndex ?? Math.max(0, liveSlot));
             const displaysOriginal = node.src ? !node.generationResultSrc || node.src === node.generationResultSrc
               : !node.assetId || node.assetId === originalAssetId;
+            const generationInfo = sanitizeGenerationInfo(job.generationInfo);
+            if (generationInfo && (node.loading || displaysOriginal) && (!node.generationInfo || node.generationInfo.source === 'generated')
+              && (!node.generationInfo?.recordId || node.generationInfo.recordId === generationInfo.recordId)
+              && JSON.stringify(node.generationInfo) !== JSON.stringify(generationInfo)) state.updateNode(node.id, { generationInfo }, true);
             // Upgrade the URL without a second download/log.
             if (!node.loading && !node.error && displaysOriginal && ['succeeded', 'success'].includes(String(job.status).toLowerCase())) {
               const urls = job.results || job.images || job.data?.map((item: any) => item.url) || [];
               const siblings = matches.filter(item => !item.loading && !item.error);
-              const resolvedSlot = node.generationResultIndex ?? (String(job.model || '').toLowerCase().startsWith('grok') && siblings.length === 1
-                ? urls.length - 1 : siblings.findIndex(item => item.id === node.id));
+              const singleGrok = String(job.model || '').toLowerCase().startsWith('grok') && siblings.length === 1;
+              const resolvedSlot = node.generationResultIndex ?? (singleGrok ? urls.length - 1 : liveSlot >= 0 ? liveSlot : siblings.findIndex(item => item.id === node.id));
               const slot=Math.min(Math.max(resolvedSlot,0),urls.length-1);
               const url = urls[slot];
               state.updateNode(node.id, {
@@ -297,12 +365,25 @@ export const useGlobalPolling = (
 
       const targetNodes = pendingNodes.filter((n) => n.taskId === data.taskId);
       if (!targetNodes.length) return;
+      const liveIds = data.raw?.clientLiveTaskIds || data.raw?.client_live_task_ids;
+      const resolvedTaskId = String(data.raw?.task_id || '');
+      if (data.isSuccess && data.urls.length > 1 && data.raw?.modelId === 'midjourney-v8.2') {
+        const anchor = targetNodes.find(node => (node.generationResultIndex ?? 0) === 0 && (!liveIds?.length || liveIds[0] === node.id));
+        if (anchor) targetNodes.push(...addMidjourneyResultNodes(anchor, data.urls, resolvedTaskId || data.taskId));
+      }
+      if (data.isSuccess && data.urls.length > 1 && data.raw?.modelId === 'nano-banana-3' && data.raw?.layers === true) {
+        const anchor = targetNodes.find(node => (node.generationResultIndex ?? 0) === 0 && (!liveIds?.length || liveIds[0] === node.id));
+        if (anchor) targetNodes.push(...addNanoBananaLayerNodes(anchor, data.urls, resolvedTaskId || data.taskId));
+      }
 
       targetNodes.forEach((node) => {
+        const generationInfo = sanitizeGenerationInfo(data.raw?.generationInfo);
+        if (node.type === 'IMAGE' && generationInfo && JSON.stringify(node.generationInfo) !== JSON.stringify(generationInfo)) {
+          useCanvasStore.getState().updateNode(node.id, { generationInfo }, true);
+        }
         // A request lookup can finish before its original POST acknowledgement.
         // Promote the durable ID before completion so a late acknowledgement
         // cannot reopen the same completed task under its synthetic alias.
-        const resolvedTaskId = String(data.raw?.task_id || '');
         if ((data.isSuccess || data.isFailed) && resolvedTaskId.startsWith('job-') && node.taskId !== resolvedTaskId) {
           useCanvasStore.getState().updateNode(node.id, { taskId: resolvedTaskId }, true);
         }
@@ -329,11 +410,16 @@ export const useGlobalPolling = (
 
         if (data.isSuccess && !processedState.success && data.urls.length > 0) {
           processedTasksRef.current.set(processedKey, { ...processedState, success: true });
-          const nodeIndex = targetNodes.findIndex((n) => n.id === node.id);
+          const liveSlot = Array.isArray(liveIds) ? liveIds.indexOf(node.id) : -1;
+          const nodeIndex = node.generationResultIndex ?? (liveSlot >= 0 ? liveSlot : targetNodes.findIndex((n) => n.id === node.id));
           const urlIndex = Math.min(Math.max(nodeIndex, 0), data.urls.length - 1);
           const responseModel = String(
             data.raw?.properties?.model || data.raw?.model || '',
           ).toLowerCase();
+          if (responseModel.startsWith('higgsfield-ai/') && nodeIndex >= data.urls.length) {
+            onUpdateGeneration(node.id, null, 'Higgsfield 未返回此位置的图片');
+            return;
+          }
           const isSingleNodeGrok =
             targetNodes.length === 1 && responseModel.startsWith('grok') && data.urls.length > 1;
           const selectedUrl = isSingleNodeGrok

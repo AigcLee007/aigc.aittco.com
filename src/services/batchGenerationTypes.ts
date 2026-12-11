@@ -16,6 +16,10 @@ export interface BatchGenerationSettings {
   routeId: string;
   aspectRatio: string;
   imageSize: string;
+  nanoBananaBackground?: 'AUTO' | 'OPAQUE' | 'TRANSPARENT';
+  nanoBananaWebSearch?: boolean;
+  nanoBananaThinkingLevel?: 'LOW' | 'MINIMAL' | 'MEDIUM' | 'HIGH';
+  nanoBananaLayers?: boolean;
   outputCount: number;
   concurrency: 1 | 3 | 6;
   autoDownload: boolean;
@@ -41,6 +45,7 @@ export interface BatchGenerationTask {
   status: BatchTaskStatus;
   progress?: number;
   resultUrl?: string;
+  resultUrls?: string[];
   error?: string;
 }
 

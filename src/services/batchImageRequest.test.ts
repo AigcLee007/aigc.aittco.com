@@ -34,6 +34,26 @@ const input = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe('batch image request construction', () => {
+  it('preserves the selected MiniMax H3 tier and each reference in input order', () => {
+    const references = ['data:image/png;base64,AA==', 'data:image/jpeg;base64,BB=='];
+    const request = buildBatchImageRequest(input({
+      mode: 'i2i', modelId: 'minimax-h3-image', modelName: 'MiniMax-H3-Image', route: route('metaso-image'),
+      imageSize: '4k', aspectRatio: '3:1', references,
+    }));
+    expect(request.endpoint).toBe('edit');
+    expect(request.payload).toMatchObject({ images: references, image_size: '4k', aspect_ratio: '3:1', n: 1 });
+  });
+
+  it('sends the original single Soul 2.0 reference to the backend edit route', () => {
+    const reference = 'data:image/png;base64,AA==';
+    const request = buildBatchImageRequest(input({
+      mode: 'i2i', modelId: 'higgsfield-soul-2', modelName: 'higgsfield-ai/soul/v2/standard',
+      route: route('higgsfield-image', 'higgsfield-soul-2'), imageSize: '1080p',
+      references: [reference],
+    }));
+    expect(request.endpoint).toBe('edit');
+    expect(request.payload).toMatchObject({ images: [reference], image_size: '1080p', n: 1 });
+  });
   it('builds native Gemini content with every selected reference image', () => {
     const request = buildBatchImageRequest(input({
       mode: 'i2i',
@@ -51,6 +71,99 @@ describe('batch image request construction', () => {
       imageConfig: { aspectRatio: '16:9', imageSize: '2K' },
       candidateCount: 1,
     });
+  });
+
+  it('forwards Nano Banana 3 background, thinking, and layered reference settings', () => {
+    const request = buildBatchImageRequest(input({
+      mode: 'i2i',
+      modelId: 'nano-banana-3',
+      modelName: 'gemini-nano-banana-3',
+      route: route('gemini-native', 'nano-banana-3-directapi'),
+      imageSize: '4k',
+      aspectRatio: '16:9',
+      background: 'TRANSPARENT',
+      thinkingLevel: 'HIGH',
+      layers: true,
+      references: ['data:image/png;base64,AA=='],
+    }));
+
+    expect(request.payload).toMatchObject({
+      image_size: '4K',
+      image_background: 'TRANSPARENT',
+      thinking_level: 'HIGH',
+      layers: true,
+      generationConfig: {
+        imageConfig: { imageSize: '4K', background: 'TRANSPARENT' },
+        thinkingConfig: { thinkingLevel: 'HIGH' },
+      },
+    });
+  });
+
+  it('keeps RouteK settings in its documented native shape for server adaptation', () => {
+    const request = buildBatchImageRequest(input({
+      mode: 'i2i',
+      modelId: 'nano-banana-3',
+      modelName: 'gemini-nano-banana-3',
+      route: { ...route('gemini-native', 'nano-banana-3-routek'), line: 'routek' },
+      thinkingLevel: 'MINIMAL',
+      background: 'TRANSPARENT',
+      webSearch: true,
+      layers: true,
+      references: ['data:image/png;base64,AA=='],
+    }));
+
+    expect(request.payload).toMatchObject({
+      thinking_level: 'MINIMAL',
+      image_background: 'TRANSPARENT',
+      google_search: true,
+      layers: true,
+      generationConfig: { thinkingConfig: { thinkingLevel: 'MINIMAL' } },
+    });
+
+    const staleRouteKSettings = buildBatchImageRequest(input({
+      modelId: 'nano-banana-3',
+      route: { ...route('gemini-native', 'nano-banana-3-routek'), line: 'routek' },
+      thinkingLevel: 'LOW',
+    }));
+    expect(staleRouteKSettings.payload.thinking_level).toBe('MEDIUM');
+  });
+
+  it('builds the Mouxihub official-transfer Gemini feature fields', () => {
+    const request = buildBatchImageRequest(input({
+      modelId: 'nano-banana-3',
+      modelName: 'nano-banana-3',
+      route: { ...route('gemini-native', 'nano-banana-3-mouxi-official'), line: 'mouxi-official' },
+      imageSize: '4k',
+      background: 'TRANSPARENT',
+      thinkingLevel: 'HIGH',
+      webSearch: true,
+      layers: true,
+      references: ['data:image/png;base64,AA=='],
+    }));
+
+    expect(request.payload).toMatchObject({
+      model: 'nano-banana-3',
+      image_background: 'TRANSPARENT',
+      thinking_level: 'HIGH',
+      google_search: true,
+      layers: true,
+    });
+  });
+
+  it('rejects layer requests without references and at 8K', () => {
+    const base = {
+      modelId: 'nano-banana-3',
+      modelName: 'gemini-nano-banana-3',
+      route: route('gemini-native', 'nano-banana-3-directapi'),
+      layers: true,
+    };
+    expect(() => buildBatchImageRequest(input(base))).toThrow('分层输出需要至少一张参考图');
+    expect(() => buildBatchImageRequest(input({
+      ...base,
+      mode: 'i2i',
+      imageSize: '8k',
+      references: ['data:image/png;base64,AA=='],
+    }))).toThrow('8K 不支持分层输出');
   });
 
   it('uses the GPT edit payload with all joint references', () => {

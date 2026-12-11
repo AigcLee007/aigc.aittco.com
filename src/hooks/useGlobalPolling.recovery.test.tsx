@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({ nodes: [] as any[], update: vi.fn(), recover: 
 vi.mock('../store/canvasStore', () => ({
   persistImageJobCredentials: vi.fn().mockResolvedValue(undefined),
   useCanvasStore: Object.assign((select: any) => select({ nodes: mocks.nodes }), {
-    getState: () => ({ nodes: mocks.nodes, updateNode: mocks.update, addNode: vi.fn() }),
+    getState: () => ({ nodes: mocks.nodes, updateNode: mocks.update, addNode: (node: any) => mocks.nodes.push(node) }),
   }),
 }));
 vi.mock('../services/api', () => ({ checkTaskStatus: vi.fn(), checkVideoTaskStatus: vi.fn(), findAllUrlsInObject: vi.fn() }));
@@ -23,6 +23,7 @@ vi.mock('../services/imageResultStore', () => ({ imageResultStore: {
 } }));
 import { useGlobalPolling } from './useGlobalPolling';
 import { persistImageJobCredentials } from '../store/canvasStore';
+import { checkTaskStatus } from '../services/api';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 beforeEach(() => {
@@ -32,15 +33,19 @@ beforeEach(() => {
   mocks.update.mockImplementation((id, patch) => Object.assign(mocks.nodes.find(node => node.id === id), patch));
   mocks.recover.mockReset().mockResolvedValue({ id: 'result:v1:owner:job-old:0' });
   mocks.history.mockReset().mockResolvedValue({ records: [] });
+  vi.mocked(checkTaskStatus).mockReset();
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ jobs: [{
     task_id: 'job-old', status: 'succeeded', results: ['/api/image-job-assets/recovered.jpg'],
     preview_url: '/api/image-job-assets/preview.webp', storage_status: 'saved', completed_at: '2026-10-15T01:00:00.000Z',
   }] }) }));
 });
-function Probe() { useGlobalPolling(undefined, vi.fn(), vi.fn()); return null; }
-function mount() {
+type UpdateGeneration = Parameters<typeof useGlobalPolling>[1];
+function Probe({ onUpdateGeneration }: { onUpdateGeneration?: UpdateGeneration }) {
+  useGlobalPolling(undefined, onUpdateGeneration || vi.fn(), vi.fn()); return null;
+}
+function mount(onUpdateGeneration?: UpdateGeneration) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><Probe onUpdateGeneration={onUpdateGeneration} /></QueryClientProvider>);
 }
 it('restores a saved original URL when persistence removed a malformed oversized source', async () => {
   mount();
@@ -48,6 +53,60 @@ it('restores a saved original URL when persistence removed a malformed oversized
   expect(mocks.nodes[0].assetId).toBe('result:v1:owner:job-old:0');
   expect(mocks.nodes[0].thumbnailSrc).toBe('/api/image-job-assets/preview.webp');
   expect(mocks.recover).toHaveBeenCalledWith(expect.objectContaining({ id: 'node' }), expect.objectContaining({ source: '/api/image-job-assets/recovered.jpg' }));
+});
+
+it('recovers the original result slot after an earlier placeholder was deleted', async () => {
+  mocks.nodes = [{ id: 'remaining-node', type: 'IMAGE', loading: false, generationOwnerId: 'owner', taskId: 'job-old' }];
+  vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ jobs: [{
+    task_id: 'job-old', status: 'succeeded', model: 'higgsfield-ai/soul/cinema',
+    clientLiveTaskIds: ['deleted-node', 'remaining-node'],
+    results: ['/first.png', '/second.png'], storage_status: 'saved',
+  }] }) } as Response);
+  mount();
+  await waitFor(() => expect(mocks.nodes[0].src).toBe('/second.png'));
+  expect(mocks.nodes[0].generationResultIndex).toBe(1);
+});
+
+it('places each of the four Midjourney results on the canvas under a single booked task', async () => {
+  const results = ['/first.png', '/second.png', '/third.png', '/fourth.png'];
+  mocks.nodes = [{ id: 'node', type: 'IMAGE', loading: true, generationOwnerId: 'owner', taskId: 'job-mj',
+    width: 512, height: 512, x: 0, y: 0, batchTaskId: 'group-task' }];
+  vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ jobs: [] }) } as Response);
+  vi.mocked(checkTaskStatus).mockResolvedValue({ status: 'succeeded', task_id: 'job-mj', modelId: 'midjourney-v8.2',
+    clientLiveTaskIds: ['node'], results } as any);
+  const onUpdate = vi.fn<UpdateGeneration>((id, src) => mocks.update(id, { src, loading: false }));
+  mount(onUpdate);
+  await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(4));
+  expect(mocks.nodes.map(node => node.src)).toEqual(results);
+  expect(mocks.nodes.map(node => node.generationResultIndex)).toEqual([0, 1, 2, 3]);
+  expect(mocks.nodes.map(node => node.batchTaskId)).toEqual(Array(4).fill('group-task'));
+  expect(new Set(mocks.nodes.map(node => `${node.x}:${node.y}`)).size).toBe(4);
+  expect(mocks.nodes.every(node => node.taskId === 'job-mj')).toBe(true);
+});
+
+it('places each Nano Banana 3 layer on the canvas from one task', async () => {
+  const results = ['/base.png', '/layer-a.png', '/layer-b.png'];
+  mocks.nodes = [{ id: 'nano3-node', type: 'IMAGE', loading: true, generationOwnerId: 'owner', taskId: 'job-nano3',
+    width: 512, height: 512, x: 0, y: 0, batchTaskId: 'batch-task' }];
+  vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ jobs: [] }) } as Response);
+  vi.mocked(checkTaskStatus).mockResolvedValue({ status: 'succeeded', task_id: 'job-nano3', modelId: 'nano-banana-3',
+    layers: true, clientLiveTaskIds: ['nano3-node'], results } as any);
+  const onUpdate = vi.fn<UpdateGeneration>((id, src) => mocks.update(id, { src, loading: false }));
+
+  mount(onUpdate);
+
+  await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(3));
+  expect(mocks.nodes.map(node => node.src)).toEqual(results);
+  expect(mocks.nodes.map(node => node.generationResultIndex)).toEqual([0, 1, 2]);
+  expect(mocks.nodes.map(node => node.batchTaskId)).toEqual(Array(3).fill('batch-task'));
+  expect(new Set(mocks.nodes.map(node => `${node.x}:${node.y}`)).size).toBe(3);
+});
+
+it('backfills saved model and route names even when the retained preview already exists', async () => {
+  mocks.nodes[0].thumbnailSrc = '/ready.preview.webp?token=preview.x';
+  mocks.history.mockResolvedValue({ records: [{ id: 'record-old', userId: 'owner', status: 'SUCCESS', taskId: 'job-old', modelName: '历史模型', routeLabel: '历史线路', resultUrls: [] }] });
+  mount();
+  await waitFor(() => expect(mocks.nodes[0].generationInfo).toMatchObject({ modelName: '历史模型', routeLabel: '历史线路', recordId: 'record-old' }));
 });
 it('keeps a locally edited image when its original generation is still in the recovery list', async () => {
   mocks.nodes[0].assetId = 'local-background-removed';

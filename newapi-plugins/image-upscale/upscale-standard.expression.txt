@@ -1,0 +1,1 @@
+tier("standard", u("output_mp") * 0.03)

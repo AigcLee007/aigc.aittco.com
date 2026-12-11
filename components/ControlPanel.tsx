@@ -32,6 +32,7 @@ import {
 import {
   getImageModelById,
   getImageModelEffectiveRequestSize,
+  getHiggsfieldImageOptions,
   isGptImageCompatibleModel,
 } from '../src/config/imageModels';
 import { useImageRouteCatalog } from '../src/hooks/useImageRouteCatalog';
@@ -156,6 +157,7 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
     videoGenerationMode, videoStartFrame, videoLastFrame, videoKeyframes, videoGenerateAudio,
     imageModel, setImageModel,
     imageLine, setImageLine,
+    nanoBananaBackground, nanoBananaWebSearch, nanoBananaLayers,
     gptImageQuality,
     grokReferenceMode,
     thinkingLevel, setThinkingLevel
@@ -176,6 +178,11 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
       : null;
   const selectedImageRoute = getSelectedImageRoute(imageModel, imageLine);
   const selectedImageModelConfig = getImageModelById(imageModel);
+  const isNanoBanana3Model = selectedImageModelConfig.id === 'nano-banana-3';
+  const isRouteKNanoBanana3 = isNanoBanana3Model && selectedImageRoute.line === 'routek';
+  const higgsfieldOptions = getHiggsfieldImageOptions(selectedImageModelConfig.id);
+  const isMetasoImage = selectedImageRoute.transport === 'metaso-image';
+  const imageReferenceLimit = isMetasoImage ? 3 : higgsfieldOptions?.maxReferences ?? (isGptImageCompatibleModel(selectedImageModelConfig.id) ? 16 : 10);
   const selectedVideoRoute = getSelectedVideoRoute(videoModel, videoLine);
   const selectedVideoModelConfig = getVideoModelById(videoModel);
   const isGrokVideoModel = videoModel === 'grok-imagine-video-1.5';
@@ -488,7 +495,7 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
         : (videoModel === 'omni_flash-10s' && videoGenerationMode === 'first_last'
           ? 2
           : getVideoModelMaxReferenceImages(selectedVideoModelConfig.id)))
-      : (isGptImageCompatibleModel(selectedImageModelConfig.id) ? 16 : 10);
+      : imageReferenceLimit;
     
     // DEBUG ALERT
     // alert(`[Debug] Drop: Max=${max}, Current=${referenceImages.length}, IsVideo=${isVideoMode}, Model=${videoModel}`);
@@ -559,7 +566,7 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
           : (videoModel === 'omni_flash-10s' && videoGenerationMode === 'first_last'
             ? 2
             : getVideoModelMaxReferenceImages(selectedVideoModelConfig.id)))
-        : (isGptImageCompatibleModel(selectedImageModelConfig.id) ? 16 : 10);
+        : imageReferenceLimit;
       const remainingSlots = max - referenceImages.length;
 
       if (remainingSlots <= 0) {
@@ -787,6 +794,8 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
       }
       effectiveRatio = customRatio;
     }
+    if (higgsfieldOptions && !higgsfieldOptions.aspectRatios.includes(effectiveRatio)) effectiveRatio = '1:1';
+    if (isMetasoImage && !selectedImageModelConfig.extraAspectRatios?.includes(effectiveRatio)) effectiveRatio = '1:1';
 
     // Auto-append ratio argument to prompt for model compatibility (double safety)
     const LINE2_SUPPORTED_RATIOS = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
@@ -902,6 +911,46 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
 
 
 
+    if (higgsfieldOptions) {
+      if (effectiveReferenceImages.length > higgsfieldOptions.maxReferences) {
+        setError(higgsfieldOptions.maxReferences ? 'Higgsfield Soul 2.0 每次仅支持一张参考图' : '请移除参考图后使用 Higgsfield Soul Cinema');
+        return;
+      }
+      const reference = effectiveReferenceImages[0];
+      const dataUrl = reference ? await referenceToDataUrl(reference) : null;
+      if (reference && !dataUrl) {
+        setError('参考图读取失败，请重试');
+        return;
+      }
+      const count = quantity === 4 ? 4 : 1;
+      const placeholderIds = onInitGenerations(count, promptWithoutAr, effectiveRatio);
+      const payload = {
+        model: modelName,
+        modelId: selectedImageModelConfig.id,
+        routeId: selectedImageRoute.id,
+        prompt: promptWithoutAr,
+        image_size: getEffectiveSize(),
+        aspect_ratio: effectiveRatio,
+        n: count,
+        clientLiveTaskIds: placeholderIds,
+      };
+      try {
+        const result = dataUrl
+          ? await editImageApi(apiKey, { ...payload, images: [dataUrl] })
+          : await generateImageApi(apiKey, payload);
+        placeholderIds.forEach((id) => onUpdateGeneration(id, null, result.taskId ? undefined : GENERATION_FALLBACK_MESSAGE, result.taskId));
+      } catch (error) {
+        const message = toDisplayGenerationError(error);
+        placeholderIds.forEach((id) => onUpdateGeneration(id, null, message));
+      }
+      return;
+    }
+
+    if (isMetasoImage && effectiveReferenceImages.length > imageReferenceLimit) {
+      setError('MiniMax H3 每次最多使用三张参考图');
+      return;
+    }
+
     if (effectiveImg2ImgMode && selectedNodes.length > 0) {
       for (const node of selectedNodes) {
         if (!node.src && !node.assetId) continue;
@@ -916,7 +965,7 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
               size: getEffectiveSize(),
               aspect_ratio: effectiveRatio,
               n: 1,
-              image: originalData.split(',')[1],
+              image: isMetasoImage || selectedImageRoute.transport === 'midjourney-proxy' ? originalData : originalData.split(',')[1],
               routeId: selectedImageRoute.id,
             };
            
@@ -978,6 +1027,15 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
               image_size: mapSize(imageSize),
               routeId: selectedImageRoute.id,
               strict_native_config: true,
+              ...(isNanoBanana3Model ? {
+                output_format: 'IMAGE_ONLY',
+                image_background: nanoBananaBackground,
+                ...(nanoBananaWebSearch ? { google_search: true } : {}),
+                thinking_level: (isRouteKNanoBanana3 ? ['MINIMAL', 'MEDIUM', 'HIGH'] : ['LOW', 'MEDIUM', 'HIGH']).includes(String(thinkingLevel).toUpperCase())
+                  ? String(thinkingLevel).toUpperCase()
+                  : 'MEDIUM',
+                ...(nanoBananaLayers && mapSize(imageSize) !== '8K' ? { layers: true } : {}),
+              } : {}),
               n: attempt.n,
               contents: [
                 {
@@ -989,7 +1047,15 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
                 imageConfig: {
                   aspectRatio: effectiveRatio,
                   imageSize: mapSize(imageSize),
+                  ...(isNanoBanana3Model && !isRouteKNanoBanana3 ? { background: nanoBananaBackground } : {}),
                 },
+                ...(isNanoBanana3Model ? {
+                  thinkingConfig: {
+                    thinkingLevel: (isRouteKNanoBanana3 ? ['MINIMAL', 'MEDIUM', 'HIGH'] : ['LOW', 'MEDIUM', 'HIGH']).includes(String(thinkingLevel).toUpperCase())
+                      ? String(thinkingLevel).toUpperCase()
+                      : 'MEDIUM',
+                  },
+                } : {}),
                 candidateCount: attempt.candidateCount,
               },
             };
@@ -1026,9 +1092,12 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
               });
             }
 
-            const image = generatedImages[0];
-            if (!image) throw new Error(GENERATION_FALLBACK_MESSAGE);
-            onUpdateGeneration(attempt.placeholderId, image);
+            if (generatedImages.length === 0) throw new Error(GENERATION_FALLBACK_MESSAGE);
+            onUpdateGeneration(attempt.placeholderId, generatedImages[0]);
+            generatedImages.slice(1).forEach((image) => {
+              const [layerPlaceholderId] = onInitGenerations(1, currentPrompt, effectiveRatio);
+              onUpdateGeneration(layerPlaceholderId, image);
+            });
           } catch (error: any) {
             console.error('Gemini Native Call Error:', error);
             onUpdateGeneration(
@@ -1141,7 +1210,9 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
           }
         };
 
-	        if (isDoubao) {
+	        if (isMetasoImage || selectedImageRoute.transport === 'midjourney-proxy') {
+            processSubmission({ images: refSrcs }, promptWithoutAr);
+          } else if (isDoubao) {
 	          // Doubao models support multi-image array natively
 	          const imageArray = refSrcs.map(src => src.includes(',') ? src.split(',')[1] : src);
 	          processSubmission({ image: imageArray });
@@ -1541,7 +1612,7 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
   ];
   const maxReferenceImages = isVideoMode
     ? ((videoModel === 'omni_flash-10s' && videoGenerationMode === 'first_last') ? 2 : getVideoModelMaxReferenceImages(selectedVideoModelConfig.id))
-    : (isGptImageCompatibleModel(selectedImageModelConfig.id) ? 16 : 10);
+    : imageReferenceLimit;
   const maxReferenceVideos = isVideoMode
     ? getVideoModelMaxReferenceVideos(selectedVideoModelConfig.id)
     : 0;
@@ -1775,7 +1846,7 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
             <>
           {/* Reference image area (shared by image/video mode) */}
               <div id="reference-drop-zone" 
-                   className={`${isVideoMode && videoModel === 'grok-imagine-video-1.5' && !['image', 'reference'].includes(videoGenerationMode) ? 'hidden ' : ''}border border-dashed border-gray-600 rounded-lg p-3 bg-gray-800/30 relative`}
+                   className={`${(isVideoMode && videoModel === 'grok-imagine-video-1.5' && !['image', 'reference'].includes(videoGenerationMode)) || (!isVideoMode && imageReferenceLimit === 0 && referenceImages.length === 0) ? 'hidden ' : ''}border border-dashed border-gray-600 rounded-lg p-3 bg-gray-800/30 relative`}
                    onDrop={handlePanelDrop} 
                    onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
                    // onClick={() => alert(`[Click Debug] Max=${isVideoMode ? (VIDEO_LOSS_CONFIG[videoModel as any]?.max) : 10}, Current=${referenceImages.length}`)}

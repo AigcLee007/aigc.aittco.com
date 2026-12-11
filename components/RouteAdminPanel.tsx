@@ -457,6 +457,9 @@ const RouteAdminPanel: React.FC<RouteAdminPanelProps> = ({ session }) => {
               >
                 <option value="openai-image">openai-image</option>
                 <option value="gemini-native">gemini-native</option>
+                <option value="higgsfield-image">higgsfield-image</option>
+                <option value="midjourney-proxy">midjourney-proxy</option>
+                <option value="metaso-image">metaso-image</option>
               </select>
               <select
                 value={form.mode}
@@ -556,7 +559,8 @@ const RouteAdminPanel: React.FC<RouteAdminPanelProps> = ({ session }) => {
                 className="h-10 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-white placeholder:text-gray-500 focus:border-white/20 focus:outline-none"
               />
               <input
-                value={form.apiKeyEnv || ''}
+                value={form.transport === 'metaso-image' ? 'METASO_H3_IMAGE_API_KEY' : form.apiKeyEnv || ''}
+                readOnly={form.transport === 'metaso-image'}
                 onChange={(event) =>
                   setForm((prev) => ({ ...prev, apiKeyEnv: event.target.value }))
                 }
@@ -564,11 +568,12 @@ const RouteAdminPanel: React.FC<RouteAdminPanelProps> = ({ session }) => {
                 className="h-10 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-white placeholder:text-gray-500 focus:border-white/20 focus:outline-none"
               />
               <input
-                value={form.apiKey || ''}
+                value={form.transport === 'metaso-image' ? '' : form.apiKey || ''}
+                disabled={form.transport === 'metaso-image'}
                 onChange={(event) =>
                   setForm((prev) => ({ ...prev, apiKey: event.target.value }))
                 }
-                placeholder={editingRouteId ? '留空表示不修改 Key' : '直接填写线路 Key'}
+                placeholder={form.transport === 'metaso-image' ? '从服务器环境变量读取' : editingRouteId ? '留空表示不修改 Key' : '直接填写线路 Key'}
                 className="h-10 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-white placeholder:text-gray-500 focus:border-white/20 focus:outline-none"
               />
             </div>

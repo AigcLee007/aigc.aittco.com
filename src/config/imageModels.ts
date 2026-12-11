@@ -44,7 +44,7 @@ export interface ImageModelCatalogShape {
   models: ImageModelConfig[];
 }
 
-const GPT_IMAGE_COMPATIBLE_PATTERN = /^gpt-image-2(?:$|-|\.5(?:-|$))/i;
+const GPT_IMAGE_COMPATIBLE_PATTERN = /^gpt-image-2(?:$|-|\.(?:5|6)(?:-|$))/i;
 
 export const isGptImageCompatibleModel = (value: unknown): boolean => {
   const normalized = String(value || '').trim().toLowerCase();
@@ -123,7 +123,10 @@ const normalizeCatalog = (
   };
 };
 
-const staticCatalogState = normalizeCatalog(imageModelCatalog as ImageModelCatalogShape);
+const staticCatalogState = normalizeCatalog({
+  ...(imageModelCatalog as ImageModelCatalogShape),
+  models: (imageModelCatalog.models as ImageModelConfig[]).filter(model => !['midjourney-v8.2', 'minimax-h3-image'].includes(model.id)),
+});
 let catalogState = staticCatalogState;
 let hasReceivedServerCatalog = false;
 let pendingLoad: Promise<ImageModelCatalogShape> | null = null;
@@ -235,6 +238,14 @@ export const shouldShowImageSizeSelector = (modelId?: string) =>
 
 export const getImageModelExtraAspectRatios = (modelId?: string) =>
   getImageModelById(modelId).extraAspectRatios || [];
+
+export const getHiggsfieldImageOptions = (modelId?: string) => {
+  if (modelId !== 'higgsfield-soul-2' && modelId !== 'higgsfield-soul-cinema') return null;
+  return {
+    aspectRatios: getImageModelExtraAspectRatios(modelId),
+    maxReferences: modelId === 'higgsfield-soul-2' ? 1 : 0,
+  };
+};
 
 export const getImageModelRequestName = (modelId?: string) => {
   const model = getImageModelById(modelId);

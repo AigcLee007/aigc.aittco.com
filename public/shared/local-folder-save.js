@@ -45,7 +45,20 @@
     if (!target) return { state: 'none', name: '' };
     let state = 'prompt';
     try { state = await target.handle.queryPermission({ mode: 'readwrite' }); } catch {}
-    return { state, name: target.name || target.handle.name || '' };
+    return { state, name: target.name || target.handle.name || '', path: getPathNote() };
+  }
+
+  // Browsers never reveal a picked folder's real location, only its name. So the user can type
+  // where it is (e.g. D:\AIGC图片下载) and we show that text wherever we point at the folder.
+  const PATH_KEY = 'local-folder-path-note-v1';
+  function getPathNote() {
+    try { return root.localStorage.getItem(PATH_KEY) || ''; } catch { return ''; }
+  }
+  function setPathNote(value) {
+    const text = String(value || '').trim().slice(0, 260);
+    try { text ? root.localStorage.setItem(PATH_KEY, text) : root.localStorage.removeItem(PATH_KEY); } catch {}
+    notify();
+    return text;
   }
 
   // Must run from a user gesture (click).
@@ -54,12 +67,14 @@
     const handle = await root.showDirectoryPicker({ id: 'image-results', mode: 'readwrite' });
     cached = { handle, name: handle.name };
     await idb('readwrite', store => store.put(cached, KEY));
+    try { root.localStorage.removeItem(PATH_KEY); } catch {} // the old note described another folder
     notify();
     return cached.name;
   }
   async function forgetFolder() {
     cached = null;
     try { await idb('readwrite', store => store.delete(KEY)); } catch {}
+    try { root.localStorage.removeItem(PATH_KEY); } catch {}
     notify();
   }
   // Re-grant after a reload; needs a user gesture.
@@ -119,7 +134,7 @@
   }
 
   root.LocalFolderSave = {
-    supported, getStatus, chooseFolder, forgetFolder, requestAccess, saveBlob, listImages,
+    supported, getStatus, chooseFolder, forgetFolder, requestAccess, saveBlob, listImages, setPathNote,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   };
 })(typeof window !== 'undefined' ? window : globalThis);

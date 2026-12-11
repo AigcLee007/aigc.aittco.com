@@ -10,6 +10,7 @@ import {
   getDefaultImageSizeForModel,
   getImageModelById,
   getImageModelExtraAspectRatios,
+  getHiggsfieldImageOptions,
   getImageModelOptions,
   getImageModelSizeOptions,
   getNormalizedImageSizeForModel,
@@ -18,6 +19,7 @@ import {
 } from '../src/config/imageModels';
 import {
   canUseDirectUserApiKeyForImageModel,
+  getDefaultImageRouteQuality,
   getLowestCostImageRouteForModel,
   getImageRoutePointCost,
   getImageRouteOptions,
@@ -62,6 +64,15 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
     setCustomRatio,
     imageSize,
     setImageSize,
+    thinkingLevel,
+    setThinkingLevel,
+    nanoBananaBackground,
+    setNanoBananaBackground,
+    nanoBananaWebSearch,
+    setNanoBananaWebSearch,
+    nanoBananaLayers,
+    setNanoBananaLayers,
+    referenceImages,
     quantity,
     setQuantity,
     imageModel,
@@ -114,18 +125,28 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
   const showLineSelector = availableRoutes.length > 1;
   const showSizeSelector = shouldShowImageSizeSelector(currentModel.id);
   const isGptImage2 = isGptImageCompatibleModel(currentModel.id);
+  const isNanoBanana3 = currentModel.id === 'nano-banana-3';
   const showQualitySelector = isGptImage2 && !currentModel.id.toLowerCase().startsWith('seedream-');
   const selectedRoute = getSelectedImageRoute(currentModel.id, imageLine);
+  const showRouteKNanoBanana3 = isNanoBanana3 && selectedRoute.line === 'routek';
+  const nanoBananaThinkingLevels = showRouteKNanoBanana3 ? ['MINIMAL', 'MEDIUM', 'HIGH'] : ['LOW', 'MEDIUM', 'HIGH'];
+  const nanoBananaThinkingLevel = nanoBananaThinkingLevels.includes(String(thinkingLevel).toUpperCase())
+    ? String(thinkingLevel).toUpperCase()
+    : 'MEDIUM';
   const sizeOptions = getImageRouteSizeOptions(selectedRoute, baseSizeOptions);
   const effectiveSize = sizeOptions.includes(normalizedSize)
     ? normalizedSize
     : sizeOptions[0] || getDefaultImageSizeForModel(currentModel.id);
-  const currentUnitCost = getImageRoutePointCost(selectedRoute, effectiveSize);
+  const canUseNanoBananaLayers = isNanoBanana3 && effectiveSize !== '8k' && referenceImages.length > 0;
+  const currentUnitCost = getImageRoutePointCost(selectedRoute, effectiveSize, {
+    layers: nanoBananaLayers && canUseNanoBananaLayers,
+  });
   const currentTotalCost = currentUnitCost * Math.max(1, Number(quantity || 1));
   const supportedQualities = useMemo(
     () => getImageRouteSupportedQualities(selectedRoute),
     [selectedRoute],
   );
+  const defaultQuality = getDefaultImageRouteQuality(selectedRoute);
   const gptQualityOptions = useMemo(() => {
     const labels: Record<ImageRouteQuality, string> = {
       auto: '自动',
@@ -172,9 +193,15 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
 
   useEffect(() => {
     if (!supportedQualities.includes(gptImageQuality)) {
-      setGptImageQuality('auto');
+      setGptImageQuality(defaultQuality);
     }
-  }, [gptImageQuality, setGptImageQuality, supportedQualities]);
+  }, [defaultQuality, gptImageQuality, setGptImageQuality, supportedQualities]);
+
+  useEffect(() => {
+    if (isNanoBanana3 && effectiveSize === '8k' && nanoBananaLayers) {
+      setNanoBananaLayers(false);
+    }
+  }, [effectiveSize, isNanoBanana3, nanoBananaLayers, setNanoBananaLayers]);
 
   useEffect(() => {
     if (availableRoutes.length === 0) return;
@@ -195,11 +222,15 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
     setImageLine,
   ]);
 
+  const isHiggsfield = getHiggsfieldImageOptions(currentModel.id) !== null;
+  const isMetaso = selectedRoute.transport === 'metaso-image';
+  const isMidjourney = selectedRoute.transport === 'midjourney-proxy';
   const ratioOptions = useMemo(() => {
     const extraRatios = getImageModelExtraAspectRatios(currentModel.id).map((value) => ({
       label: value,
       value,
     }));
+    if (isHiggsfield || isMetaso) return extraRatios;
     const includeCustom = currentModel.supportsCustomRatio !== false;
     const merged = includeCustom
       ? [...BASE_RATIO_OPTIONS, ...extraRatios]
@@ -212,7 +243,13 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
       (option, index) =>
         merged.findIndex((item) => item.value === option.value) === index,
     );
-  }, [currentModel.id, currentModel.supportsCustomRatio]);
+  }, [currentModel.id, currentModel.supportsCustomRatio, isHiggsfield, isMetaso]);
+
+  useEffect(() => {
+    if (!isHiggsfield && !isMetaso) return;
+    if (!ratioOptions.some(option => option.value === aspectRatio)) setAspectRatio('1:1');
+    if (isHiggsfield && quantity !== 1 && quantity !== 4) setQuantity(1);
+  }, [isHiggsfield, isMetaso, ratioOptions, aspectRatio, quantity, setAspectRatio, setQuantity]);
 
   const gridClass =
     currentModel.panelLayout === 'nano-banana'
@@ -337,20 +374,54 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
         )}
 
         <div>
-          <label className="mb-1 block text-[10px] text-gray-500">数量</label>
+          <label className="mb-1 block text-[10px] text-gray-500">{isMidjourney ? '组数' : '数量'}</label>
           <DropUpSelect
             value={String(quantity)}
             onChange={(value) => setQuantity(parseInt(value, 10))}
-            options={[
-              { value: '1', label: '1' },
-              { value: '2', label: '2' },
-              { value: '4', label: '4' },
-              { value: '8', label: '8' },
-              { value: '16', label: '16' },
-            ]}
+            options={(isHiggsfield ? ['1', '4'] : ['1', '2', '4', '8', '16']).map(value => ({ value, label: value }))}
           />
         </div>
       </div>
+
+      {isNanoBanana3 && (
+        <div className="mt-2 grid grid-cols-[1fr_1fr_auto_auto] items-end gap-2">
+          <div>
+            <label className="mb-1 block text-[10px] text-gray-500">背景</label>
+            <DropUpSelect
+              value={nanoBananaBackground}
+              onChange={(value) => setNanoBananaBackground(value as typeof nanoBananaBackground)}
+              options={[
+                { value: 'AUTO', label: '自动' },
+                { value: 'OPAQUE', label: '不透明' },
+                { value: 'TRANSPARENT', label: '透明' },
+              ]}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[10px] text-gray-500">推理强度</label>
+            <DropUpSelect
+              value={nanoBananaThinkingLevel}
+              onChange={(value) => setThinkingLevel(value)}
+              options={nanoBananaThinkingLevels.map((value) => ({ value, label: value }))}
+            />
+          </div>
+          <label className="flex min-h-9 items-center gap-1.5 whitespace-nowrap text-[11px] text-gray-400">
+            <input type="checkbox" aria-label="网页搜索" checked={nanoBananaWebSearch} onChange={(event) => setNanoBananaWebSearch(event.target.checked)} className="h-3.5 w-3.5 accent-blue-500" />
+            网页搜索
+          </label>
+          <label className="flex min-h-9 items-center gap-1.5 whitespace-nowrap text-[11px] text-gray-400">
+            <input
+              type="checkbox"
+              aria-label="分层输出"
+              checked={nanoBananaLayers && canUseNanoBananaLayers}
+              disabled={!canUseNanoBananaLayers}
+              onChange={(event) => setNanoBananaLayers(event.target.checked)}
+              className="h-3.5 w-3.5 accent-blue-500"
+            />
+            分层
+          </label>
+        </div>
+      )}
 
       <div className="mt-2 flex items-center justify-between gap-2">
         <TransferModeToggle supported={selectedRoute.resultKind === 'url'} />
@@ -370,7 +441,7 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
           <div className="min-w-0">
             <div className="text-[10px] text-gray-400">当前配置消耗</div>
             <div className="mt-0.5 truncate text-[11px] text-gray-500">
-              {currentModel.label} / {selectedRoute.label} / {effectiveSize.toUpperCase()} / {quantity} 张
+              {currentModel.label} / {selectedRoute.label} / {isMidjourney ? `${quantity} 组` : `${effectiveSize.toUpperCase()} / ${quantity} 张`}
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5 rounded-lg border border-yellow-400/20 bg-black/20 px-2.5 py-1.5 text-sm font-semibold text-yellow-300">
@@ -379,7 +450,7 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
           </div>
         </div>
         <div className="mt-2 text-[10px] leading-4 text-gray-500">
-          单张 {currentUnitCost.toFixed(1)} 点，最终按数量自动合计。
+          {isMidjourney ? `每组 ${currentUnitCost.toFixed(1)} 点，每组通常返回 4 张原图。` : `单张 ${currentUnitCost.toFixed(1)} 点${selectedRoute.line === 'directapi' && nanoBananaLayers && canUseNanoBananaLayers ? '（含分层 +3 点）' : ''}，最终按数量自动合计。`}
         </div>
       </div>
     </>
