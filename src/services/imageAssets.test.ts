@@ -44,6 +44,18 @@ describe('image asset recovery and lifecycle', () => {
       expect(createImageBitmap).not.toHaveBeenCalled();expect(fetch).not.toHaveBeenCalled();
     } finally {small.close();}
   });
+  it('reading a cleared canvas original does not automatically refill the cache', async () => {
+    const identity = { ownerId: 'owner-completion', jobId: 'cleared-original', originalUrl: '/cleared-original.png' };
+    const { id } = await imageResultStore.register(identity);
+    await imageResultStore.putOriginal(id, png());
+    await imageResultStore.clearOriginals();
+
+    const result = await cacheImageSource(identity.originalUrl, 15000, false, identity);
+    expect(await result.blob.text()).toBe('original bytes');
+    expect(result.assetId).toBeUndefined();
+    expect(await imageResultStore.getOriginal(id)).toBeUndefined();
+    expect(await imageResultStore.putOriginal(id, png())).toMatchObject({ originalCached: true });
+  });
   it('keeps linked legacy originals after canvas preview creation and unused-asset cleanup',async()=>{
     const legacy='old-linked-source';
     await set(`asset-${legacy}`,png());
@@ -108,6 +120,33 @@ describe('image asset recovery and lifecycle', () => {
       const originals=(await keys()).filter(key=>typeof key==='string' && key.startsWith('asset-') && !/^asset-(meta|preview|source)-/.test(key));
       expect(originals).toEqual([`asset-${stable}`]);
     } finally {stop();hook.unmount();localStorage.removeItem('auth-session-v1');}
+  });
+  it('downloads a completed canvas image when IndexedDB rejects its original and download claim', async () => {
+    const task = { id: 'full-storage', type: 'IMAGE' as const, x: 0, y: 0, width: 512, height: 512, loading: true, generationOwnerId: 'owner-completion', taskId: 'job-full-storage' };
+    useCanvasStore.setState({ nodes: [task] });
+    localStorage.setItem('auth-session-v1', 'completion-session');
+    imageResultStore.setAutoDownloadPreference(true);
+    const id = imageResultStore.resultId(task.generationOwnerId, task.taskId);
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+      if (key === `asset-${id}` || (key === `result-info-${id}` && value.download)) {
+        throw new DOMException('storage full', 'QuotaExceededError');
+      }
+      return put.call(this, value, key);
+    });
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const hook = renderHook(() => useGenerationLogic());
+    try {
+      await act(async () => hook.result.current.handleUpdateGeneration(task.id, '/full-storage.png'));
+      await vi.waitFor(async () => {
+        expect(download).toHaveBeenCalledTimes(1);
+        expect(await imageResultStore.getState(id)).toMatchObject({ originalCached: false, downloadState: 'started' });
+      }, { timeout: 3500 });
+    } finally {
+      hook.unmount();
+      localStorage.removeItem('auth-session-v1');
+      imageResultStore.setAutoDownloadPreference(false);
+    }
   });
   it('repairs failed preview decoding under the original stable identity',async()=>{
     const identity={ownerId:'preview-repair-owner',jobId:'job-preview-repair'};

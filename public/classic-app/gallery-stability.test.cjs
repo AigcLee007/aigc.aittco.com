@@ -301,6 +301,16 @@ function historyPollHarness() {
   return { ...fixture, timers, queries, writes, completions, finalizations };
 }
 
+test('a full classic history database does not prevent delivering a newly generated original', async () => {
+  const { h } = historyPollHarness();
+  const delivered = [];
+  h.writeHistoryRecordsToDB = async () => { throw new DOMException('storage full', 'QuotaExceededError'); };
+  h.window.cacheClassicResult = async record => delivered.push(record);
+  await h.saveToHistory('/new.png', 'image', '', { ownerId: 'owner-a', jobId: 'job-full-history' });
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0].fullUrl, '/new.png');
+});
+
 test('a successful task response sent before clear cannot recreate history or start storage recovery', async () => {
   const { h, modals, timers, queries, writes, completions, finalizations } = historyPollHarness();
   await h.pollSingleTask('job-deleted', '', '1K', 1, { trackUi: false });
@@ -568,11 +578,12 @@ test('identical recovered success resumes failed original cache and download wit
   assert.equal(counts().cacheCalls, 2);
 });
 
-test('missing-original recovery stops on quota, cloud expiry, and repeated failures respect cooldown', async () => {
+test('cache-only recovery stops on quota, cloud expiry, and repeated failures respect cooldown', async () => {
   const { h, job, state, advance, counts } = recoveryRetryHarness();
   await h.applyManagedJobResults(job); await new Promise(resolve => setImmediate(resolve));
-  state.cacheError = 'QUOTA'; await h.applyManagedJobResults(job); await new Promise(resolve => setImmediate(resolve)); assert.equal(counts().cacheCalls, 1);
-  delete state.cacheError;
+  state.cacheError = 'QUOTA'; state.downloadState = 'started';
+  await h.applyManagedJobResults(job); await new Promise(resolve => setImmediate(resolve)); assert.equal(counts().cacheCalls, 1);
+  delete state.cacheError; state.downloadState = null;
   h.window.cacheClassicResult = async () => { throw new TypeError('offline'); };
   let retries = 0; const original = h.window.cacheClassicResult;
   h.window.cacheClassicResult = async record => { retries++; return original(record); };
@@ -581,6 +592,21 @@ test('missing-original recovery stops on quota, cloud expiry, and repeated failu
   advance(5 * 60 * 60 * 1000); await h.applyManagedJobResults(job); await new Promise(resolve => setImmediate(resolve)); assert.equal(retries, 2);
 });
 
+test('classic recovery retries an unclaimed download despite exhausted original cache capacity', async () => {
+  const { h, job, state, counts } = recoveryRetryHarness();
+  await h.applyManagedJobResults(job); await new Promise(resolve => setImmediate(resolve));
+  state.originalCacheError = 'QUOTA';
+  await h.applyManagedJobResults(job); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(counts().downloaded, 1);
+});
+
+test('classic recovery leaves a cleared original out of the cache after download', async () => {
+  const { h, job, state, counts } = recoveryRetryHarness();
+  await h.applyManagedJobResults(job); await new Promise(resolve => setImmediate(resolve));
+  state.originalCleared = true; state.downloadState = 'started';
+  await h.applyManagedJobResults(job); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(counts().cacheCalls, 1);
+});
 
 test('identical recovery resumes unclaimed download from committed original despite unrelated preview quota', async () => {
   const { h, job, state, counts } = recoveryRetryHarness();

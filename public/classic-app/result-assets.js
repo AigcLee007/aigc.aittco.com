@@ -70,14 +70,14 @@
         let blob;
         try { blob = await fetchBlob(info.originalUrl); }
         catch (error) {
-          const latest = await store.getState(info.id);
+          const latest = await store.getState(info.id).catch(() => null);
           current(info.ownerId);
-          if (!latest.originalUrl || latest.originalUrl === info.originalUrl) throw error;
+          if (!latest?.originalUrl || latest.originalUrl === info.originalUrl) throw error;
           blob = await fetchBlob(latest.originalUrl);
         }
         current(info.ownerId);
         if (!usable(blob)) throw new Error('返回内容不是有效图片');
-        try { await store.putOriginal(info.id, blob); }
+        try { await store.putOriginal(info.id, blob, undefined, { skipIfCleared: true }); }
         catch (error) { root.console?.warn('原图可读取，但本浏览器缓存写入失败', error); }
         current(info.ownerId);
         return blob;
@@ -162,8 +162,6 @@
     return downloads.run(async () => {
       current(info.ownerId);
       if (!manual && !store.getAutoDownloadPreference()) return false;
-      const state = await store.getState(info.id);
-      if (!manual && state.downloadState) return false;
       const blob = preparedBlob || await ensureOriginal(info);
       current(info.ownerId);
       const token = await store.claimDownload(info.id, 'classic');
@@ -172,40 +170,56 @@
       if (!manual && !store.getAutoDownloadPreference()) return false;
       // A chosen local folder takes the file directly; otherwise a normal download.
       const savedName = await root.LocalFolderSave?.saveBlob(blob, filename(info, prompt, blob)).catch(error => { root.console?.warn('Local folder save failed; using download', error); return null; });
+      current(info.ownerId);
       if (!savedName) triggerDownload(blob, filename(info, prompt, blob));
       else if (manual) root.showSoftToast?.('已保存到本地文件夹：' + savedName);
-      if (token) await store.markDownloadStarted(info.id, token);
+      if (token) await store.markDownloadStarted(info.id, token).catch(error => root.console?.warn('下载已发起，状态未能写入浏览器缓存', error));
       refreshCards(info.id);
       return true;
     });
   }
-  async function registerResult(record) {
+  function resultInfo(record) {
     const expected = String(record.ownerId || owner());
     if (!expected || expected !== owner()) return;
     const jobId = String(record.jobId || record.taskId || record.id || '');
     if (!jobId) return;
-    const info = await store.register({
-      ownerId: expected, jobId, outputIndex: record.outputIndex || 0,
+    const outputIndex = Math.max(0, Math.floor(Number(record.outputIndex) || 0));
+    return {
+      id: store.resultId(expected, jobId, outputIndex), ownerId: expected, jobId, outputIndex,
       originalUrl: record.fullUrl || record.originalUrl || record.url,
       previewUrl: record.previewUrl || '', createdAt: time(record.createdAt),
       cloudExpiresAt: time(record.cloudExpiresAt) || undefined,
       cloudBacked: Boolean(record.cloudExpiresAt),
       storageStatus: record.storageStatus || '',
       legacyClassicId: record.legacyId || '',
-    });
-    current(expected);
-    await store.linkLegacySource(info.id, expected);
-    current(expected);
+    };
+  }
+  async function registerResultInfo(info) {
+    await store.register(info);
+    current(info.ownerId);
+    await store.linkLegacySource(info.id, info.ownerId);
+    current(info.ownerId);
     return store.getState(info.id);
   }
+  async function registerResult(record) {
+    const info = resultInfo(record);
+    if (info) return registerResultInfo(info);
+  }
   async function cacheResult(record) {
-    const info = await registerResult(record);
+    const info = resultInfo(record);
     if (!info) return;
     const id = info.id, expected = info.ownerId;
+    const registered = await registerResultInfo(info).catch(error => {
+      current(expected);
+      root.console?.warn('浏览器缓存记录未能保存，继续读取原图', error);
+      return null;
+    });
     if (caching.has(id)) return caching.get(id);
     const work = lifecycle.run(async () => {
       current(expected);
-      const latest = await store.getState(id);
+      const cached = await store.getState(id).catch(() => null);
+      const latest = cached?.ownerId === expected ? cached : info;
+      if (!registered && info.originalUrl) latest.originalUrl = info.originalUrl;
       const blob = await ensureOriginal(latest);
       current(expected);
       if (record.autoDownloadEligible !== false && store.getAutoDownloadPreference()) {
@@ -231,7 +245,11 @@
       } catch (error) { root.console?.warn('原图可读取，预览缓存未保存', error); }
       current(expected);
       refreshCards(info.id);
-      return cacheState(info);
+      return cacheState(info).catch(error => {
+        current(expected);
+        root.console?.warn('无法读取浏览器缓存状态', error);
+        return { ...info, originalCached: false, previewCached: false, cacheError: 'CACHE_UNAVAILABLE' };
+      });
     });
     caching.set(id, work);
     try { return await work; } finally { if (caching.get(id) === work) caching.delete(id); }
@@ -290,8 +308,8 @@
       },
       writeOriginal: async (id, blob) => {
         const info = await infoFor(id);
-        if (info) await store.putOriginal(info.id, blob);
-        else if (!owner()) await root.writeClassicImageCache?.('images', id, { blob });
+        if (info) return (await store.putOriginal(info.id, blob, undefined, { skipIfCleared: true })).originalCached;
+        if (!owner()) await root.writeClassicImageCache?.('images', id, { blob });
         else throw new Error('图片尚未登记，原图缓存等待恢复');
       },
       writePreview: async (id, preview) => {
@@ -420,6 +438,7 @@
 // 我的 → 本地存储: cache usage and the optional local save folder.
 (function (root) {
   const doc = root.document;
+  let renderSequence = 0;
   const formatBytes = value => {
     const n = Number(value);
     if (!Number.isFinite(n)) return '—';
@@ -430,16 +449,26 @@
   async function render() {
     const usage = doc.getElementById('classicStorageUsage');
     if (!usage) return;
+    const sequence = ++renderSequence;
     const store = root.ImageResultStore, folder = root.LocalFolderSave;
-    const summary = await store?.getStorageSummary?.().catch(() => null);
+    const [summary, folderStatus] = await Promise.all([
+      store?.getStorageSummary?.().catch(() => null),
+      folder?.getStatus?.().catch(() => null),
+    ]);
+    if (sequence !== renderSequence) return;
+    const fill = doc.getElementById('classicStorageBarFill');
     if (summary) {
-      const guard = summary.persisted === true ? ' · 已受浏览器保护，不会被自动清理' : summary.persisted === false ? ' · 浏览器空间紧张时可能被清理' : '';
-      usage.textContent = `原图缓存 ${formatBytes(summary.originalBytes)} / ${formatBytes(summary.budgetBytes)}（${summary.cachedOriginals} 张）${guard}`;
+      const guard = summary.persisted === true ? ' · 已启用浏览器持久存储' : summary.persisted === false ? ' · 浏览器空间紧张时可能被清理' : '';
+      usage.textContent = `浏览器原图缓存 ${formatBytes(summary.originalBytes)} / ${formatBytes(summary.budgetBytes)}（${summary.cachedOriginals} 张）${guard}`;
       const percent = summary.budgetBytes ? Math.min(100, Math.round(summary.originalBytes / summary.budgetBytes * 100)) : 0;
-      const fill = doc.getElementById('classicStorageBarFill'); if (fill) fill.style.width = percent + '%';
+      if (fill) fill.style.width = percent + '%';
       fill?.parentElement?.setAttribute('aria-valuenow', String(percent));
+    } else {
+      usage.textContent = '暂未读到浏览器原图缓存占用';
+      if (fill) fill.style.width = '0%';
+      fill?.parentElement?.removeAttribute('aria-valuenow');
     }
-    const status = await folder?.getStatus?.().catch(() => ({ state: 'unsupported', name: '' })) || { state: 'unsupported', name: '' };
+    const status = folderStatus || { state: 'unsupported', name: '' };
     const text = doc.getElementById('classicFolderStatus');
     const grant = doc.getElementById('classicFolderGrant'), choose = doc.getElementById('classicFolderChoose'), forget = doc.getElementById('classicFolderForget');
     const escape = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -516,16 +545,32 @@
   }
   root.openClassicFolderBrowser = openFolderBrowser;
   root.openClassicDownloadsHelp = openDownloadsHelp;
-  async function run(work, done) {
-    try { await work(); root.showSoftToast?.(done); }
+  async function run(work) {
+    try { root.showSoftToast?.(await work()); }
     catch (error) { if (error?.name !== 'AbortError') root.showSoftToast?.(error?.message || '操作失败，请重试'); }
-    void render();
+    await render();
   }
   doc.addEventListener('DOMContentLoaded', () => {
     const folder = root.LocalFolderSave;
-    doc.getElementById('classicFolderChoose')?.addEventListener('click', () => run(() => folder.chooseFolder(), '已设置保存文件夹'));
-    doc.getElementById('classicFolderGrant')?.addEventListener('click', () => run(() => folder.requestAccess(), '已重新授权'));
-    doc.getElementById('classicFolderForget')?.addEventListener('click', () => run(() => folder.forgetFolder(), '已改回浏览器默认下载'));
+    doc.getElementById('classicClearOriginals')?.addEventListener('click', async event => {
+      if (!root.confirm('清空本浏览器中所有账号的生成原图缓存？预览、历史记录和下载到电脑的文件会保留。云端已过期且未下载的原图可能无法恢复。')) return;
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        await run(async () => `已清理 ${await root.ImageResultStore.clearOriginals()} 张浏览器原图缓存`);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    doc.getElementById('classicFolderChoose')?.addEventListener('click', () => run(async () => {
+      const { remembered } = await folder.chooseFolder();
+      return remembered ? '已设置保存文件夹' : '文件夹已设为当前页面的保存位置，刷新后请重新选择';
+    }));
+    doc.getElementById('classicFolderGrant')?.addEventListener('click', () => run(async () => await folder.requestAccess() ? '已重新授权' : '未获得文件夹授权，将使用浏览器默认下载'));
+    doc.getElementById('classicFolderForget')?.addEventListener('click', () => run(async () => {
+      await folder.forgetFolder();
+      return '已改回浏览器默认下载';
+    }));
     folder?.subscribe?.(() => void render());
     doc.getElementById('classicFolderPath')?.addEventListener('click', async () => {
       const status = await folder?.getStatus?.().catch(() => null);

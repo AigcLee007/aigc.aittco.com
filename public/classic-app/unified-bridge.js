@@ -2496,13 +2496,12 @@
       const id = store.resultId(ownerId, jobId, outputIndex);
       const previous = classicAssetRecoveryAttempts.get(id);
       if (previous?.pending || previous?.nextAt > Date.now()) continue;
-      let state;
-      try { state = await store.getState(id); } catch (_) { continue; }
+      const state = await store.getState(id).catch(() => null);
       if (!isCurrent() || (state?.ownerId && state.ownerId !== ownerId)) return;
       if (state?.cloudExpiresAt && state.cloudExpiresAt <= Date.now()) continue;
-      if (!state?.originalCached && (state?.cacheError === 'QUOTA' || state?.originalCacheError === 'QUOTA')) continue;
       const needsDownload = store.getAutoDownloadPreference?.() && !state?.downloadState;
-      if (state?.originalCached && !needsDownload) continue;
+      const skipCache = state?.originalCached || state?.originalCleared || state?.originalCacheError === 'QUOTA' || state?.cacheError === 'QUOTA';
+      if (skipCache && !needsDownload) continue;
       const entry = { pending: true, attempts: Number(previous?.attempts || 0) + 1, nextAt: 0 };
       classicAssetRecoveryAttempts.set(id, entry);
       // The existing lifecycle queue owns concurrency and persistent download

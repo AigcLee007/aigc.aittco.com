@@ -675,7 +675,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
                     <div className="text-sm text-gray-200 font-medium">本地缓存清理</div>
-                    <div className="text-xs text-gray-500 mt-1">清理浏览器里的素材缓存；如果页面长期变卡，可以重置画布和历史记录。</div>
+                    <div className="text-xs text-gray-500 mt-1">清理未引用的画布素材。生成原图可在上方「本地存储」清理。</div>
                     {localCacheMessage && (
                       <div className="mt-2 text-xs text-emerald-300/80">{localCacheMessage}</div>
                     )}

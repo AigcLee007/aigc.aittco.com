@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { JSDOM } = require('jsdom');
-const { IDBFactory, IDBKeyRange } = require('fake-indexeddb');
+const { IDBFactory, IDBKeyRange, IDBObjectStore } = require('fake-indexeddb');
 const { Blob } = require('node:buffer');
 function harness(db = new IDBFactory(), configure) {
   const dom = new JSDOM('<div id="historyGrid"></div>', { url: 'https://example.test', runScripts: 'outside-only' });
@@ -119,6 +119,69 @@ test('two browser tabs recovering the same result trigger one automatic download
   assert.equal(a.downloads.length + b.downloads.length, 1);
   a.close(); b.close();
 });
+test('full site storage still downloads a generated original once in the current tab', async t => {
+  const h = harness();
+  const put = IDBObjectStore.prototype.put;
+  t.mock.method(IDBObjectStore.prototype, 'put', function (value, key) {
+    if (String(key).startsWith('result-info-') || String(key).startsWith('asset-result:')) {
+      throw new DOMException('storage full', 'QuotaExceededError');
+    }
+    return put.call(this, value, key);
+  });
+  try {
+    await h.w.ClassicResultAssets.cacheResult(record);
+    await h.w.ClassicResultAssets.cacheResult(record);
+    assert.equal(h.downloads.length, 1);
+  } finally { h.close(); }
+});
+test('classic download can use the updated original URL when cache metadata cannot be saved', async t => {
+  const h = harness(undefined, (w, calls) => {
+    w.fetchClassicImageBlob = async src => {
+      calls.push(src);
+      if (src === '/expired.png') throw new Error('expired original');
+      return new Blob(['original'], { type: 'image/png' });
+    };
+  });
+  const put = IDBObjectStore.prototype.put;
+  try {
+    await h.w.ClassicResultAssets.registerResult({ ...record, fullUrl: '/expired.png' });
+    t.mock.method(IDBObjectStore.prototype, 'put', function (value, key) {
+      if (String(key).startsWith('result-info-') && value.originalUrl === '/replacement.png') {
+        throw new DOMException('storage full', 'QuotaExceededError');
+      }
+      return put.call(this, value, key);
+    });
+    await h.w.ClassicResultAssets.cacheResult({ ...record, fullUrl: '/replacement.png' });
+    assert.deepEqual(h.calls, ['/replacement.png']);
+    assert.equal(h.downloads.length, 1);
+  } finally { h.close(); }
+});
+test('a selected folder still works when its handle cannot be persisted, and failed writes abort', async () => {
+  const h = harness(undefined, w => {
+    w.isSecureContext = true;
+    w.showDirectoryPicker = async () => ({
+      name: 'Pictures',
+      queryPermission: async () => 'granted',
+      getFileHandle: async (_name, options) => {
+        if (!options?.create) throw new DOMException('missing', 'NotFoundError');
+        return { createWritable: async () => ({
+          write: async () => { throw new DOMException('disk full', 'QuotaExceededError'); },
+          close: async () => assert.fail('should not commit a failed write'),
+          abort: async () => { w.abortedFolderWrite = true; },
+        }) };
+      },
+    });
+    w.eval(fs.readFileSync('public/shared/local-folder-save.js', 'utf8'));
+  });
+  try {
+    // fake-indexeddb cannot serialize the stand-in handle's methods.
+    assert.deepEqual({ ...await h.w.LocalFolderSave.chooseFolder() }, { name: 'Pictures', remembered: false });
+    assert.equal((await h.w.LocalFolderSave.getStatus()).state, 'granted');
+    await h.w.ClassicResultAssets.cacheResult(record);
+    assert.equal(h.w.abortedFolderWrite, true);
+    assert.equal(h.downloads.length, 1);
+  } finally { h.close(); }
+});
 test('disabling automatic download after claim does not trigger a queued file download', async () => {
   const h = harness(), store = h.w.ImageResultStore;
   const claim = store.claimDownload;
@@ -149,6 +212,21 @@ test('source-only original consumers report the committed shared original accura
   assert.equal(lease.originalCached, true);
   assert.equal(lease.cacheError, null);
   lease.release(); h.close();
+});
+
+test('classic can read a cleared original remotely without caching it again', async () => {
+  const h = harness();
+  try {
+    const store = h.w.ImageResultStore;
+    const { id } = await h.w.ClassicResultAssets.registerResult(record);
+    await store.putOriginal(id, new Blob(['original'], { type: 'image/png' }));
+    await store.clearOriginals();
+    const lease = await h.w.getClassicImageReader().acquire({ id, src: record.fullUrl, variant: 'original' });
+    assert.equal(lease.status, 'ready');
+    assert.equal(lease.originalCached, false);
+    assert.equal(await store.getOriginal(id), undefined);
+    lease.release();
+  } finally { h.close(); }
 });
 
 test('a newer site URL survives deduplication while its provider original is still pending', async () => {

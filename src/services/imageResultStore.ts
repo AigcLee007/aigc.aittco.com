@@ -16,7 +16,7 @@ export interface ImageResultInput extends ImageResultIdentity {
 export interface ImageResultInfo extends ImageResultInput {
   id: string; outputIndex: number; createdAt: number; updatedAt: number;
   originalBytes?: number; previewBytes?: number; width?: number; height?: number; previewVersion?: number;
-  cacheError?: string | null; download?: { state: 'claimed' | 'started'; token: string; claimant: string; claimedAt: number; startedAt?: number };
+  originalCleared?: boolean; cacheError?: string | null; download?: { state: 'claimed' | 'started'; token: string; claimant: string; claimedAt: number; startedAt?: number };
 }
 export interface ImageResultState extends ImageResultInfo { originalCached: boolean; previewCached: boolean; downloadState: 'claimed' | 'started' | null }
 export interface ImageResultStore {
@@ -25,7 +25,7 @@ export interface ImageResultStore {
   find(ownerId: string, source: string): Promise<ImageResultInfo | undefined>;
   getOriginal(id: string): Promise<Blob | undefined>;
   getPreview(id: string): Promise<Blob | undefined>;
-  putOriginal(id: string, blob: Blob, metadata?: Partial<ImageResultInfo>): Promise<ImageResultState>;
+  putOriginal(id: string, blob: Blob, metadata?: Partial<ImageResultInfo>, options?: { skipIfCleared?: boolean }): Promise<ImageResultState>;
   putPreview(id: string, blob: Blob, metadata?: Partial<ImageResultInfo>): Promise<ImageResultState>;
   getState(id: string): Promise<ImageResultState>;
   adoptLegacy(id: string, legacyAssetId: string, confirmedOwnerId: string): Promise<boolean>;
@@ -38,6 +38,7 @@ export interface ImageResultStore {
   getStorageModePreference(): ImageStorageMode;
   setStorageModePreference(mode: ImageStorageMode): void;
   prepareStorage(): Promise<{ persisted: boolean; budgetBytes: number; previewBudgetBytes: number }>;
+  clearOriginals(): Promise<number>;
   getStorageSummary(): Promise<ImageStorageSummary>;
   close(): void;
 }

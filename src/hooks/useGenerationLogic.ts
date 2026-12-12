@@ -86,6 +86,7 @@ const flushAutoDownloadQueue = async () => {
             // A chosen local folder takes the file directly; otherwise a normal download.
             const saved = await saveToLocalFolder(blob, name).catch(error => { console.warn('Local folder save failed; using download', error); return null; });
             if (!saved) {
+              if (item.session !== getStoredAuthSessionToken() || !imageResultStore.getAutoDownloadPreference(true)) continue;
               const href = URL.createObjectURL(blob);
               try { triggerDownload(href, name); } finally { revokeDownloadObjectUrlLater(href); }
             }

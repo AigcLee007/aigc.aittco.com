@@ -84,7 +84,10 @@ export async function cacheImageSource(src:string,timeoutMs=15000,forceRemote=fa
         if(!forceRemote){const cached=await imageResultStore.getOriginal(resultId);if(isValidAssetBlob(cached))return {blob:cached,assetId:resultId};}
       } catch { /* A temporarily unreadable cache does not make its cloud source unreadable. */ }
       const blob=await fetchImage(src,timeoutMs);
-      try { await imageResultStore.putOriginal(resultId,blob);return {blob,assetId:resultId}; }
+      try {
+        const state = await imageResultStore.putOriginal(resultId, blob, undefined, { skipIfCleared: true });
+        return state.originalCached ? { blob, assetId: resultId } : { blob };
+      }
       catch { return {blob}; } // Display/download can proceed while committed state exposes the error.
     }
     let known=forceRemote ? undefined : sourceIds.get(src);

@@ -169,7 +169,7 @@
       ? withTimeout(() => options.validateOriginalBlob(blob), timeoutMs)
       : validate(blob, signal);
     const persist = async (operation) => {
-      try { await withTimeout(operation, Math.min(timeoutMs, 15000)); return { saved: true }; }
+      try { return { saved: await withTimeout(operation, Math.min(timeoutMs, 15000)) !== false }; }
       catch (cacheError) { return { saved: false, cacheError }; }
     };
     const readLocal = async (operation) => {

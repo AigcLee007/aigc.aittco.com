@@ -7,7 +7,7 @@ export interface LocalFolderSaveApi {
   supported: boolean;
   getStatus(): Promise<{ state: LocalFolderState; name: string; path?: string }>;
   setPathNote(value: string): string;
-  chooseFolder(): Promise<string>;
+  chooseFolder(): Promise<{ name: string; remembered: boolean }>;
   forgetFolder(): Promise<void>;
   requestAccess(): Promise<boolean>;
   saveBlob(blob: Blob, name: string): Promise<string | null>;

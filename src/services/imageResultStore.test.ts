@@ -177,6 +177,29 @@ describe('shared result storage',()=>{
       expect(await small.getOriginal(old.id)).toBeTruthy();
     } finally {small.close();}
   });
+  it('clears managed originals and their budget while preserving previews, download records and legacy files', async () => {
+    const small = createImageResultStore({ budgetBytes: 8 });
+    try {
+      const { id } = await small.register({ ownerId: 'a', jobId: 'expired', originalUrl: '/expired.png', cloudExpiresAt: 1 });
+      await small.putOriginal(id, original());
+      await small.putPreview(id, preview(), { previewVersion: 1 });
+      const token = await small.claimDownload(id);
+      await small.markDownloadStarted(id, token!);
+      await set('asset-legacy-keep', original());
+
+      const next = await small.register({ ownerId: 'a', jobId: 'next-after-clear' });
+      await expect(small.putOriginal(next.id, original())).rejects.toThrow(/full/);
+      expect(typeof small.clearOriginals).toBe('function');
+      expect(await small.clearOriginals()).toBe(1);
+      expect(await small.getOriginal(id)).toBeUndefined();
+      expect(await small.getState(id)).toMatchObject({ originalCached: false, originalCleared: true, previewCached: true, downloadState: 'started' });
+      expect(await small.find('a', '/expired.png')).toMatchObject({ id });
+      expect(await get('asset-legacy-keep')).toBeTruthy();
+      expect(await small.getStorageSummary()).toMatchObject({ originalBytes: 0, cachedOriginals: 0, previewBytes: 7 });
+      expect(await small.getState(next.id)).toMatchObject({ cacheError: null });
+      expect(await small.putOriginal(next.id, original())).toMatchObject({ originalCached: true });
+    } finally { small.close(); }
+  });
   it('links only a confirmed exact canvas source without reading or duplicating blobs',async()=>{
     await set('asset-canvas-source',original());await set('asset-preview-canvas-source',preview());
     await set('asset-meta-canvas-source',{bytes:8,previewBytes:7,previewVersion:1,width:3840,height:2160});

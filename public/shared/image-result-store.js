@@ -31,6 +31,7 @@
     let budgetBytes = options.budgetBytes ?? (mobile ? 128 : 384) * 1024 * 1024;
     let previewBudgetBytes = options.previewBudgetBytes ?? (mobile ? 24 : 64) * 1024 * 1024;
     const errors = new Map(), pins = new Map();
+    const pendingClaims = new Set(), fallbackDownloads = new Map();
     const tabId = makeToken();
     function open() {
       if (connection) return Promise.resolve(connection);
@@ -167,9 +168,10 @@
             const previewCached = values[2] !== undefined && Number(info.previewBytes) > 0 || values[4] !== undefined && info.previewVersion === 1;
             const originalCacheError = originalCached ? null : errors.get(id)?.original || info.originalCacheError || null;
             const previewCacheError = previewCached ? null : errors.get(id)?.preview || info.previewCacheError || null;
+            const download = info.download || fallbackDownloads.get(id);
             ctx.setResult({ ...info, originalCached, previewCached, originalCacheError, previewCacheError,
               cacheError: originalCacheError || previewCacheError || (!originalCached && !previewCached ? info.cacheError : null) || null,
-              downloadState: info.download?.state || null });
+              download, downloadState: download?.state || null });
           }
           function finishPrimary() {
             const legacyId = values[0]?.legacySourceAssetId;
@@ -182,7 +184,9 @@
           keys.forEach((key, index) => { const request = index === 0 ? store.get(key) : store.getKey(key); request.onsuccess = () => { values[index] = request.result; if (--remaining === 0) finishPrimary(); }; });
         });
       },
-      async putOriginal(id, blob, meta = {}) { return putBlob(id, blob, false, meta); },
+      async putOriginal(id, blob, meta = {}, { skipIfCleared = false } = {}) {
+        return putBlob(id, blob, false, meta, skipIfCleared);
+      },
       async putPreview(id, blob, meta = {}) { return putBlob(id, blob, true, meta); },
       async adoptLegacy(id, legacyAssetId, confirmedOwnerId) {
         const info = await read(infoKey(id));
@@ -196,23 +200,46 @@
         return isBlob(original) || isBlob(preview);
       },
       async claimDownload(id, claimant = tabId) {
-        return transact('readwrite', (store, ctx) => {
-          const request = store.get(infoKey(id)); request.onsuccess = () => {
-            const info = request.result; if (!requireInfo(info, ctx)) return;
-            if (info.download) { ctx.setResult(null); return; }
-            const token = makeToken();
-            store.put({ ...info, download: { state: 'claimed', claimant, token, claimedAt: Date.now() } }, infoKey(id)); ctx.setResult(token);
-          };
-        });
+        if (pendingClaims.has(id) || fallbackDownloads.has(id)) return null;
+        const claim = { state: 'claimed', claimant, token: makeToken(), claimedAt: Date.now() };
+        pendingClaims.add(id);
+        try {
+          const token = await transact('readwrite', (store, ctx) => {
+            const request = store.get(infoKey(id)); request.onsuccess = () => {
+              try {
+                const info = request.result;
+                if (!info) return;
+                if (info.download) { ctx.setResult(null); return; }
+                store.put({ ...info, download: claim }, infoKey(id));
+                ctx.setResult(claim.token);
+              } catch (error) { ctx.fail(error); }
+            };
+          }).catch(() => undefined);
+          if (token !== undefined) return token;
+          // A full or unavailable browser database must not block saving bytes
+          // already acquired. Deduplication is limited to this tab until a write succeeds.
+          fallbackDownloads.set(id, claim);
+          return claim.token;
+        } finally { pendingClaims.delete(id); }
       },
       async markDownloadStarted(id, token) {
-        return transact('readwrite', (store, ctx) => {
+        const fallback = fallbackDownloads.get(id);
+        const startedAt = Date.now();
+        const isFallback = !!fallback && fallback.token === token;
+        if (isFallback) fallbackDownloads.set(id, { ...fallback, state: 'started', startedAt });
+        const persisted = await transact('readwrite', (store, ctx) => {
           const request = store.get(infoKey(id)); request.onsuccess = () => {
-            const info = request.result;
-            if (!info?.download || info.download.token !== token) { ctx.setResult(false); return; }
-            store.put({ ...info, download: { ...info.download, state: 'started', startedAt: Date.now() } }, infoKey(id)); ctx.setResult(true);
+            try {
+              const info = request.result;
+              const claim = info?.download || (isFallback ? fallback : undefined);
+              if (!info || !claim || claim.token !== token) { ctx.setResult(false); return; }
+              store.put({ ...info, download: { ...claim, state: 'started', startedAt } }, infoKey(id));
+              ctx.setResult(true);
+            } catch (error) { ctx.fail(error); }
           };
-        });
+        }).catch(error => { if (!isFallback) throw error; return false; });
+        if (persisted && isFallback) fallbackDownloads.delete(id);
+        return persisted || isFallback;
       },
       pin(id) {
         const count = pins.get(id)?.count || 0;
@@ -269,6 +296,42 @@
         }
         return { persisted, budgetBytes, previewBudgetBytes };
       },
+      async clearOriginals() {
+        const removed = await transact('readwrite', (store, ctx) => {
+          let count = 0;
+          const request = store.openCursor(root.IDBKeyRange.bound('result-info-', 'result-info-\uffff'));
+          request.onsuccess = () => {
+            try {
+              const cursor = request.result;
+              if (!cursor) { ctx.setResult(count); return; }
+              const info = cursor.value;
+              const key = `asset-${info.id}`;
+              const original = store.getKey(key);
+              original.onsuccess = () => {
+                try {
+                  const found = original.result !== undefined;
+                  if (found) { store.delete(key); count++; }
+                  if (found || info.originalBytes || info.originalCacheError) {
+                    cursor.update({ ...info, originalBytes: 0, originalCleared: found || !!info.originalBytes || info.originalCleared, originalCacheError: null, cacheError: info.previewCacheError || null });
+                    const metaKey = `asset-meta-${info.id}`;
+                    const meta = store.get(metaKey);
+                    meta.onsuccess = () => {
+                      try { if (meta.result) store.put({ ...meta.result, bytes: 0 }, metaKey); }
+                      catch (error) { ctx.fail(error); }
+                    };
+                  }
+                  cursor.continue();
+                } catch (error) { ctx.fail(error); }
+              };
+            } catch (error) { ctx.fail(error); }
+          };
+        });
+        for (const [id, error] of errors) {
+          delete error.original;
+          if (!error.preview) errors.delete(id);
+        }
+        return removed;
+      },
       // Bytes this cache holds, its budget, and the browser's own figures.
       async getStorageSummary() {
         const summary = { originalBytes: 0, previewBytes: 0, results: 0, cachedOriginals: 0, budgetBytes, previewBudgetBytes, usage: null, quota: null, persisted: null };
@@ -283,14 +346,14 @@
             if (Number(info.originalBytes) > 0) summary.cachedOriginals++;
             item.continue();
           };
-        }).catch(() => {});
+        });
         try { const estimate = await root.navigator?.storage?.estimate?.(); summary.usage = estimate?.usage ?? null; summary.quota = estimate?.quota ?? null; } catch {}
         try { summary.persisted = await root.navigator?.storage?.persisted?.() ?? null; } catch {}
         return summary;
       },
       close() { connection?.close(); connection = undefined; },
     };
-    async function putBlob(id, blob, preview, metadata) {
+    async function putBlob(id, blob, preview, metadata, skipIfCleared = false) {
       if (!isBlob(blob)) throw new Error('Invalid image blob');
       try {
         await transact('readwrite', (store, ctx) => {
@@ -317,6 +380,7 @@
           function commit() {
             try {
               const info = infos.find(value => value.id === id); if (!requireInfo(info, ctx)) return;
+              if (skipIfCleared && info.originalCleared) return;
               const priorBytes = preview ? info.previewBytes || 0 : info.originalBytes || 0;
               let needed = total + blob.size - priorBytes - (preview ? previewBudgetBytes : budgetBytes);
               const candidates = infos.filter(value => value.id !== id && value.cloudBacked === true && Number(value.cloudExpiresAt) > Date.now() + 300000 && !pins.has(value.id) && !activePins.has(value.id)).sort((a, b) => (a.updatedAt || a.createdAt) - (b.updatedAt || b.createdAt));
@@ -331,6 +395,7 @@
               }
               if (needed > 0) { ctx.fail(new DOMException('Local image cache budget is full', 'QuotaExceededError')); return; }
               const updated = { ...info, ...metadata, id, ownerId: info.ownerId, jobId: info.jobId, outputIndex: info.outputIndex, createdAt: info.createdAt, ...(!preview ? { mime: blob.type } : {}), [preview ? 'previewBytes' : 'originalBytes']: blob.size, [preview ? 'previewCacheError' : 'originalCacheError']: null, cacheError: preview ? info.originalCacheError || null : info.previewCacheError || null, updatedAt: Date.now() };
+              if (!preview) delete updated.originalCleared;
               store.put(blob, `${preview ? 'asset-preview-' : 'asset-'}${id}`);
               store.put(updated, infoKey(id));
               store.put({ createdAt: info.createdAt, bytes: updated.originalBytes || 0, previewBytes: updated.previewBytes || 0, mime: preview ? info.mime || '' : blob.type, width: updated.width, height: updated.height, previewVersion: updated.previewVersion, sharedResult: true }, `asset-meta-${id}`);

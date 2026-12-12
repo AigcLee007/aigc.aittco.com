@@ -4580,16 +4580,19 @@ async function saveToHistory(url, promptText = "", previewUrl = "", metadata = {
     prompt: promptText, createdAt: metadata.createdAt || live?.createdAt || Date.now(),
     completedAt: metadata.completedAt || live?.completedAt || Date.now(), autoDownloadEligible: metadata.autoDownloadEligible !== false,
   });
+  let records;
   try {
     await migrateLocalStorageHistoryToIndexedDB();
-    const records = await writeHistoryRecordsToDB([newRecord], { ownerId, isCurrent });
-    if (!isCurrent()) return;
-    const saved = records.find(record => record.id === newRecord.id) || newRecord;
-    const operation = saved.autoDownloadEligible ? window.cacheClassicResult?.(saved) : window.ClassicResultAssets?.registerResult(saved);
-    if (operation) void operation.catch(error => console.warn("Original cache preparation failed:", error));
-    if (isClassicHistoryTabActive()) renderClassicHistoryRecords(records);
-    return saved;
+    records = await writeHistoryRecordsToDB([newRecord], { ownerId, isCurrent });
   } catch (error) { console.warn("saveToHistory failed:", error); }
+  if (!isCurrent()) return;
+  const result = records?.find(record => record.id === newRecord.id) || newRecord;
+  const operation = result.autoDownloadEligible ? window.cacheClassicResult?.(result) : window.ClassicResultAssets?.registerResult(result);
+  if (operation) void operation.catch(error => console.warn("Original cache preparation failed:", error));
+  if (records) {
+    if (isClassicHistoryTabActive()) renderClassicHistoryRecords(records);
+    return result;
+  }
 }
 
 function clearHistory() {

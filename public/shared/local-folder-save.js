@@ -32,8 +32,8 @@
   }
   async function readTarget() {
     if (cached !== undefined) return cached;
-    try { const value = await idb('readonly', store => store.get(KEY)); cached = value?.handle ? value : null; }
-    catch { cached = null; }
+    const value = await idb('readonly', store => store.get(KEY)).catch(() => null);
+    if (cached === undefined) cached = value?.handle ? value : null;
     return cached;
   }
   const notify = () => listeners.forEach(fn => { try { fn(); } catch {} });
@@ -65,11 +65,12 @@
   async function chooseFolder() {
     if (!supported) throw new Error('当前浏览器不支持选择保存文件夹，请使用 Chrome 或 Edge 桌面版');
     const handle = await root.showDirectoryPicker({ id: 'image-results', mode: 'readwrite' });
-    cached = { handle, name: handle.name };
-    await idb('readwrite', store => store.put(cached, KEY));
+    const target = { handle, name: handle.name };
+    cached = target;
+    const remembered = await idb('readwrite', store => store.put(target, KEY)).then(() => true, () => false);
     try { root.localStorage.removeItem(PATH_KEY); } catch {} // the old note described another folder
     notify();
-    return cached.name;
+    return { name: target.name, remembered };
   }
   async function forgetFolder() {
     cached = null;
@@ -110,7 +111,13 @@
     const fileName = await uniqueName(target.handle, safeName(name));
     const file = await target.handle.getFileHandle(fileName, { create: true });
     const writable = await file.createWritable();
-    try { await writable.write(blob); } finally { await writable.close(); }
+    try {
+      await writable.write(blob);
+      await writable.close();
+    } catch (error) {
+      await writable.abort().catch(() => {});
+      throw error;
+    }
     return fileName;
   }
 
