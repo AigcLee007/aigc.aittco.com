@@ -44,7 +44,7 @@ export async function fetchPromptToolConfig(): Promise<PromptToolConfig> {
   }
   return {
     success: data.success !== false,
-    model: String(data.model || 'gemini-3.1-pro-preview'),
+    model: String(data.model || 'gpt-6.3-astra'),
     optimizeCost: Number(data.optimizeCost ?? 0.5),
     reverseCost: Number(data.reverseCost ?? 1),
   };

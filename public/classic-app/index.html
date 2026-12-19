@@ -1178,7 +1178,7 @@
     <div class="classic-prompt-tool-header">
       <div>
         <div class="classic-prompt-tool-title" id="classicPromptToolTitle">提示词工具</div>
-        <div class="classic-prompt-tool-sub" id="classicPromptToolSub">gemini-3.1-pro-preview</div>
+        <div class="classic-prompt-tool-sub" id="classicPromptToolSub">gpt-6.3-astra</div>
       </div>
       <button class="classic-prompt-tool-close" onclick="closeClassicPromptTool()">×</button>
     </div>
@@ -1194,7 +1194,7 @@
         <div class="classic-reverse-upload-title">点击上传图片</div>
         <div class="classic-reverse-upload-sub">支持 JPG、PNG、WEBP，最大 4MB</div>
       </div>
-      <input id="classicReverseFileInput" type="file" accept="image/*" style="display:none;" onchange="handleClassicReverseFileChange(event)" />
+      <input id="classicReverseFileInput" type="file" accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="handleClassicReverseFileChange(event)" />
       <div id="classicReversePreviewWrap" class="classic-reverse-preview-wrap" style="display:none;">
         <img id="classicReversePreview" class="classic-reverse-preview" alt="逆推图片预览" />
         <button class="classic-inline-tool-btn" onclick="document.getElementById('classicReverseFileInput').click()">更换图片</button>

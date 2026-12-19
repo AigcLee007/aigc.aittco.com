@@ -18,7 +18,7 @@ interface ReversePromptModalProps {
 }
 
 const DEFAULT_TOOL_CONFIG = {
-  model: 'gemini-3.1-pro-preview',
+  model: 'gpt-6.3-astra',
   optimizeCost: 0.5,
   reverseCost: 1,
 };
@@ -52,11 +52,15 @@ const ReversePromptModal: React.FC<ReversePromptModalProps> = ({ isOpen, onClose
   }, [isOpen]);
 
   const handleFile = useCallback((file: File) => {
-    if (!file.type.startsWith('image/')) {
-      setError('请上传有效的图片文件');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setError('请上传 JPG、PNG 或 WebP 图片');
       return;
     }
 
+    if (file.size > 4 * 1024 * 1024) {
+      setError('图片大小不能超过 4MB');
+      return;
+    }
     setImageFile(file);
     setError(null);
     setResult(null);
@@ -162,7 +166,7 @@ const ReversePromptModal: React.FC<ReversePromptModalProps> = ({ isOpen, onClose
                 ref={fileInputRef}
                 type="file"
                 className="hidden"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   if (file) handleFile(file);
@@ -190,7 +194,7 @@ const ReversePromptModal: React.FC<ReversePromptModalProps> = ({ isOpen, onClose
                 ref={fileInputRef}
                 type="file"
                 className="hidden"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   if (file) handleFile(file);

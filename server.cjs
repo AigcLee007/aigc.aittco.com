@@ -53,7 +53,7 @@ const {
   MODEL_ID: METASO_IMAGE_MODEL, isMetasoImageRoute, isMetasoRouteReady,
   buildMetasoImageInput, submitMetasoImage, pollMetasoImage,
 } = require("./metasoImageApi.cjs");
-const { parseGeminiPromptOptions, parseGeminiReversePrompt } = require("./promptToolResponse.cjs");
+const { buildPromptToolRequest, parsePromptOptions, parseReversePrompt, parsePromptImage, getPromptToolConfig } = require("./promptToolResponse.cjs");
 const {
   parseGeminiNativeResponse,
   summarizeGeminiNativeResponse,
@@ -6826,7 +6826,7 @@ app.get("/api/video/task/:taskId/content", pollingLimiter, async (req, res) => {
 });
 
 // ==================== Shared Prompt Tool Helpers ====================
-const PROMPT_TOOL_DEFAULT_MODEL = "gemini-3.1-pro-preview";
+const PROMPT_TOOL_DEFAULT_MODEL = "gpt-6.3-astra";
 const getPromptToolModel = () =>
   String(process.env.PROMPT_TOOL_MODEL || PROMPT_TOOL_DEFAULT_MODEL).trim() ||
   PROMPT_TOOL_DEFAULT_MODEL;
@@ -6834,41 +6834,11 @@ const getPromptOptimizeCost = () =>
   Math.max(0, toPointNumber(process.env.PROMPT_OPTIMIZE_COST || "0.5", 0.5));
 const getReversePromptCost = () =>
   Math.max(0, toPointNumber(process.env.REVERSE_PROMPT_COST || "1", 1));
-const getPromptToolAuthorization = () => {
-  const authorization = normalizeAuthorization(process.env.GEMINI_API_KEY || "");
-  if (!authorization) {
-    throw new Error("GEMINI_API_KEY is not configured on the server");
-  }
+const getPromptToolAuthorization = (model) => {
+  const { apiKey } = getPromptToolConfig(model);
+  const authorization = normalizeAuthorization(apiKey);
+  if (!authorization) throw new Error("服务端未配置提示词工具密钥");
   return authorization;
-};
-
-function buildGeminiGenerateEndpoint(model) {
-  const baseUrl = trimTrailingSlash(process.env.GEMINI_API_BASE_URL || UPSTREAM_URL);
-  return `${baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-}
-
-const parseGeminiJsonText = (rawText) => {
-  let cleaned = String(rawText || "").trim();
-  if (cleaned.startsWith("```json")) cleaned = cleaned.slice(7);
-  else if (cleaned.startsWith("```")) cleaned = cleaned.slice(3);
-  if (cleaned.endsWith("```")) cleaned = cleaned.slice(0, -3);
-  return JSON.parse(cleaned.trim());
-};
-
-const parseDataUrlForPromptTool = (value) => {
-  const raw = String(value || "").trim();
-  const match = raw.match(/^data:(image\/(?:png|jpe?g|webp));base64,([A-Za-z0-9+/=\r\n]+)$/i);
-  if (match) {
-    const mimeType = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
-    return {
-      mimeType,
-      data: match[2].replace(/\s+/g, ""),
-    };
-  }
-  return {
-    mimeType: "image/jpeg",
-    data: raw.replace(/\s+/g, ""),
-  };
 };
 
 app.get("/api/prompt-tools/config", (req, res) => {
@@ -6880,21 +6850,20 @@ app.get("/api/prompt-tools/config", (req, res) => {
   });
 });
 
-async function postGeminiWithModels({
-  models,
-  payload,
+async function postPromptTool({
+  model,
+  task,
   authorization,
   timeout,
   logTag,
   extraAxiosConfig = {},
 }) {
-  const model = Array.isArray(models) && models.length > 0 ? models[0] : getPromptToolModel();
-  const endpoint = buildGeminiGenerateEndpoint(model);
+  const { endpoint, body } = buildPromptToolRequest(model, task);
   const response = await requestWithRetry(
     () =>
       axios.post(
         endpoint,
-        payload,
+        body,
         {
           headers: {
             Authorization: authorization,
@@ -6918,12 +6887,12 @@ app.post("/api/optimize-prompt", async (req, res) => {
   const modelName = getPromptToolModel();
   try {
     const { prompt, type = "IMAGE" } = req.body || {};
-    if (!prompt || !String(prompt).trim()) {
+    if (typeof prompt !== "string" || !prompt.trim()) {
       return res.status(400).json({ error: "Prompt is required" });
     }
 
     billingAccount = await requireBillingAccount(req);
-    const authorization = getPromptToolAuthorization();
+    const authorization = getPromptToolAuthorization(modelName);
     billingCharge = await reservePoints(billingAccount.accountId, pointCost, {
       action: "prompt_optimize",
       model: modelName,
@@ -6931,23 +6900,15 @@ app.post("/api/optimize-prompt", async (req, res) => {
       prompt: String(prompt).slice(0, 240),
     });
 
-    const isVideo = String(type).toUpperCase() === "VIDEO";
-    const systemInstruction = isVideo
-      ? "You are a professional video prompt optimizer. Return exactly 3 Chinese prompt options in JSON array format: [{\"style\":\"...\",\"prompt\":\"...\"}]. No markdown."
-      : "You are a professional image prompt optimizer. Return exactly 3 Chinese prompt options in JSON array format: [{\"style\":\"...\",\"prompt\":\"...\"}]. No markdown.";
-
-    const { response, model: usedModel } = await postGeminiWithModels({
-      models: [modelName],
-      payload: {
-        contents: [{ parts: [{ text: String(prompt) }] }],
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-      },
+    const { response, model: usedModel } = await postPromptTool({
+      model: modelName,
+      task: { prompt: prompt.trim(), type: String(type).toUpperCase() },
       authorization,
-      timeout: 30000,
+      timeout: 120000,
       logTag: "Optimize",
     });
 
-    const options = parseGeminiPromptOptions(response.data);
+    const options = parsePromptOptions(response.data);
 
     return res.json({
       success: true,
@@ -6989,61 +6950,22 @@ app.post("/api/reverse-prompt", async (req, res) => {
   const pointCost = getReversePromptCost();
   const modelName = getPromptToolModel();
   try {
-    const image = req.body?.image;
-    if (!image) {
-      return res.status(400).json({ error: "Image is required" });
-    }
-
     billingAccount = await requireBillingAccount(req);
-    const authorization = getPromptToolAuthorization();
+    let image;
+    try {
+      image = await parsePromptImage(req.body?.image);
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
+    const authorization = getPromptToolAuthorization(modelName);
     billingCharge = await reservePoints(billingAccount.accountId, pointCost, {
       action: "reverse_prompt",
       model: modelName,
     });
 
-    const parsedImage = parseDataUrlForPromptTool(image);
-    const systemInstruction = [
-      "You are a professional image prompt engineer for commercial AI image generation.",
-      "Your task is not to casually describe the image. You must reverse-engineer it into a production-ready image generation prompt.",
-      "Analyze the image through these layers: subject, identity/role, pose/action, expression, clothing, scene, era/location, foreground/background, composition, camera angle, lens/framing, lighting, color palette, texture/materials, artistic medium, rendering style, mood, quality modifiers, and negative prompt.",
-      "Return JSON only. Do not use markdown. Do not add explanations outside JSON. Do not reveal your analysis or chain of thought; return only the final JSON object.",
-      "The exact JSON shape must be:",
-      "{\"plainPrompt\":\"...\",\"jsonPrompt\":{\"subject\":\"...\",\"coreDescription\":\"...\",\"scene\":\"...\",\"composition\":\"...\",\"camera\":\"...\",\"lighting\":\"...\",\"colorPalette\":\"...\",\"style\":\"...\",\"medium\":\"...\",\"textureAndDetails\":[\"...\"],\"qualityModifiers\":[\"...\"],\"negativePrompt\":\"...\",\"englishPrompt\":\"...\"}}",
-      "Rules for plainPrompt:",
-      "1. Write in Chinese.",
-      "2. It must be a fluent professional generation prompt, not a bullet list.",
-      "3. Put important visual elements first, then scene, composition, light, style, quality details.",
-      "4. Avoid uncertain wording like '可能', '似乎', '看起来'. Use confident prompt language.",
-      "5. Keep concrete visual details from the image, but do not identify real people.",
-      "6. Include professional image-generation words such as composition, lighting, lens/framing, material texture, art style, high-detail quality where appropriate.",
-      "Rules for jsonPrompt:",
-      "1. Every field must be useful for generation.",
-      "2. textureAndDetails and qualityModifiers must be arrays of concise Chinese phrases.",
-      "3. englishPrompt should be an English professional prompt equivalent to plainPrompt for models that perform better in English.",
-      "4. negativePrompt should include common visual defects to avoid, adapted to the image style.",
-    ].join(" ");
-
-    const { response, model: usedModel } = await postGeminiWithModels({
-      models: [modelName],
-      payload: {
-        contents: [
-          {
-            parts: [
-              {
-                text:
-                  "请按专业生图提示词结构逆推这张图片。输出必须包含：一段可直接复制使用的中文普通提示词，以及结构化 JSON 提示词。不要只描述画面，要把它改写成高质量生图提示词。",
-              },
-              {
-                inline_data: {
-                  mime_type: parsedImage.mimeType,
-                  data: parsedImage.data,
-                },
-              },
-            ],
-          },
-        ],
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-      },
+    const { response, model: usedModel } = await postPromptTool({
+      model: modelName,
+      task: { image },
       authorization,
       timeout: 300000,
       logTag: "Reverse",
@@ -7053,7 +6975,7 @@ app.post("/api/reverse-prompt", async (req, res) => {
       },
     });
 
-    const { plainPrompt, jsonPrompt } = parseGeminiReversePrompt(response.data);
+    const { plainPrompt, jsonPrompt } = parseReversePrompt(response.data);
 
     return res.json({
       success: true,

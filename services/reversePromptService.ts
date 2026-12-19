@@ -36,8 +36,8 @@ export async function reversePrompt(imageFile: File): Promise<ReversePromptResul
     throw new Error('请先选择图片');
   }
 
-  if (!imageFile.type.startsWith('image/')) {
-    throw new Error('请上传有效的图片文件');
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(imageFile.type)) {
+    throw new Error('请上传 JPG、PNG 或 WebP 图片');
   }
 
   if (imageFile.size > 4 * 1024 * 1024) {

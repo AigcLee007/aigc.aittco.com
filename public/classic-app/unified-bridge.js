@@ -283,7 +283,7 @@
   };
   const classicPromptToolState = {
     config: {
-      model: "gemini-3.1-pro-preview",
+      model: "gpt-6.3-astra",
       optimizeCost: 0.5,
       reverseCost: 1,
     },
@@ -310,7 +310,7 @@
     try {
       const config = await fetchJson("/prompt-tools/config");
       classicPromptToolState.config = {
-        model: String(config.model || "gemini-3.1-pro-preview"),
+        model: String(config.model || "gpt-6.3-astra"),
         optimizeCost: toPointNumber(config.optimizeCost ?? 0.5, 0.5),
         reverseCost: toPointNumber(config.reverseCost ?? 1, 1),
       };
@@ -448,8 +448,8 @@
   window.handleClassicReverseFileChange = function (event) {
     const file = event?.target?.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      if (typeof showSoftToast === "function") showSoftToast("请上传有效的图片文件");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      if (typeof showSoftToast === "function") showSoftToast("请上传 JPG、PNG 或 WebP 图片");
       return;
     }
     if (file.size > 4 * 1024 * 1024) {

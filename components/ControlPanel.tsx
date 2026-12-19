@@ -216,7 +216,7 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [promptToolConfig, setPromptToolConfig] = useState({
-    model: 'gemini-3.1-pro-preview',
+    model: 'gpt-6.3-astra',
     optimizeCost: 0.5,
     reverseCost: 1,
   });

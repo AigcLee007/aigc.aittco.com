@@ -81,8 +81,6 @@ export default defineConfig(({ mode }) => {
       __APP_BUILD_ID__: JSON.stringify(appBuildId),
       __APP_COMMIT__: JSON.stringify(appBuildInfo.commit),
       __APP_BUILT_AT__: JSON.stringify(appBuildInfo.builtAt),
-      'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-      'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)
     },
     resolve: {
       alias: {
