@@ -1109,23 +1109,74 @@ body {
   border: 1px solid #374151;
   border-radius: 6px;
 }
-#nb3Settings .nb3-toggle {
+#nb3Settings {
+  grid-column: 1 / -1;
+  min-width: 0;
+  container-type: inline-size;
+  background: var(--module-bg);
+  border: var(--module-border);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+.nb3-options {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr 0.7fr 0.55fr;
+  gap: 10px;
+}
+.nb3-options label {
+  white-space: nowrap;
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-height: 32px;
-  color: #e5e7eb;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 600;
+}
+.nb3-options select, .nb3-options .nb3-toggle {
+  min-width: 0;
+  min-height: 42px;
+  border-radius: 12px;
+  border: var(--module-border);
+  background-color: var(--input-bg);
   cursor: pointer;
 }
-#nb3Settings input[type="checkbox"] {
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  accent-color: #8b5cf6;
+.nb3-options select {
+  flex: 1;
+  padding: 8px 26px 8px 12px;
+  background-position: right 10px center;
+  font: inherit;
 }
-#nb3Settings .nb3-toggle:has(:disabled) { color: #9ca3af; cursor: default; }
-#nb3Hint { grid-column: 1 / -1; color: #aeb6c6; font-size: 11px; }
-#nb3Hint:empty { display: none; }
+.nb3-options .nb3-toggle { justify-content: center; }
+.nb3-options input[type="checkbox"] {
+  appearance: auto;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--banana);
+  cursor: inherit;
+}
+.nb3-toggle:has(:checked) {
+  border-color: var(--banana-alpha);
+  background-color: rgba(255, 214, 10, 0.1);
+}
+.nb3-options .nb3-toggle:has(:disabled) { opacity: 0.55; cursor: not-allowed; }
+.nb3-options input:focus { box-shadow: none; }
+.nb3-options :focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+#nb3Hint:not(:empty) { display: block; margin-top: 9px; color: var(--text-sub); font-size: 12px; }
+@container (max-width: 599px) {
+  .nb3-options { grid-template-columns: 1fr 1.24fr 1fr 0.78fr; gap: 6px; }
+  .nb3-options label { font-size: 12px; gap: 5px; }
+  .nb3-options label:not(.nb3-toggle) { flex-direction: column; align-items: stretch; }
+  .nb3-options select { padding: 6px 17px 6px 6px; background-position: right 4px center; background-size: 10px; }
+  .nb3-options .nb3-toggle { flex-direction: column-reverse; justify-content: center; }
+}
+@container (max-width: 330px) {
+  .nb3-options { grid-template-columns: 1fr 1.35fr 0.97fr 0.72fr; gap: 4px; }
+  .nb3-options select { font-size: 11px; padding-inline: 4px 13px; background-size: 8px; background-position: right 3px center; }
+}
 .classic-model-brand img {
   width: 16px;
   height: 16px;

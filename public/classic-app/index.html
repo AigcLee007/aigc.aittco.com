@@ -23,7 +23,7 @@
         document.documentElement.classList.add("classic-vip-mode");
       }
     </script>
-    <link rel="stylesheet" href="/classic-app/style.css?v=classic_private_v4_nb3" />
+    <link rel="stylesheet" href="/classic-app/style.css?v=classic_nb3_controls_v3" />
   </head>
   <body>
     <div class="top-controls">
@@ -485,24 +485,26 @@
               </div>
             </div>
 
-            <div id="nb3Settings" class="animation-settings" hidden onchange="updateCurrentPriceCard()">
-              <label>背景
-                <select id="nb3Background">
-                  <option value="AUTO">自动</option>
-                  <option value="OPAQUE">不透明</option>
-                  <option value="TRANSPARENT">透明</option>
-                </select>
-              </label>
-              <label>推理强度
-                <select id="nb3Thinking">
-                  <option value="LOW">LOW</option>
-                  <option value="MINIMAL">MINIMAL</option>
-                  <option value="MEDIUM" selected>MEDIUM</option>
-                  <option value="HIGH">HIGH</option>
-                </select>
-              </label>
-              <label class="nb3-toggle"><input type="checkbox" id="nb3Search">网页搜索</label>
-              <label class="nb3-toggle"><input type="checkbox" id="nb3Layers" aria-describedby="nb3Hint">分层输出</label>
+            <div id="nb3Settings" hidden onchange="updateCurrentPriceCard()">
+              <div class="nb3-options">
+                <label>背景
+                  <select id="nb3Background">
+                    <option value="AUTO">自动</option>
+                    <option value="OPAQUE">不透明</option>
+                    <option value="TRANSPARENT">透明</option>
+                  </select>
+                </label>
+                <label>推理强度
+                  <select id="nb3Thinking">
+                    <option value="LOW">LOW</option>
+                    <option value="MINIMAL">MINIMAL</option>
+                    <option value="MEDIUM" selected>MEDIUM</option>
+                    <option value="HIGH">HIGH</option>
+                  </select>
+                </label>
+                <label class="nb3-toggle"><input type="checkbox" id="nb3Search">网页搜索</label>
+                <label class="nb3-toggle"><input type="checkbox" id="nb3Layers" aria-describedby="nb3Hint">分层</label>
+              </div>
               <small id="nb3Hint" aria-live="polite"></small>
             </div>
 
