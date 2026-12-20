@@ -1756,6 +1756,7 @@ function parsePromptTagState() {
 }
 
 function updateRefCountBadge() {
+  if (imageModel === "nano-banana-3") updateCurrentPriceCard();
   const badge = document.getElementById("refCountBadge");
   if (!badge) return;
   const current = Array.isArray(refImages) ? refImages.length : 0;
@@ -2378,6 +2379,33 @@ function getClassicRouteCost(route, size, fallback = 0) {
   return Number.isFinite(value) ? Math.max(0, value) : 0;
 }
 
+function getClassicNanoSettings(model, route, size, referenceCount) {
+  const panel = document.getElementById("nb3Settings");
+  if (!panel) return null;
+  panel.hidden = model?.id !== "nano-banana-3";
+  if (panel.hidden) return null;
+  const background = document.getElementById("nb3Background").value;
+  const thinking = document.getElementById("nb3Thinking");
+  const layers = document.getElementById("nb3Layers");
+  const line = String(route?.line || "").toLowerCase();
+  const routeK = line === "routek";
+  const allowLow = !routeK && (background === "AUTO" || line === "mouxi-official");
+  for (const option of thinking.options) {
+    option.hidden = option.value === "MINIMAL" ? !routeK : option.value === "LOW" && routeK;
+    option.disabled = option.hidden || (option.value === "LOW" && !allowLow);
+  }
+  if (!thinking.selectedOptions[0] || thinking.selectedOptions[0].disabled) thinking.value = "MEDIUM";
+  const is8k = String(size).toLowerCase() === "8k";
+  layers.disabled = is8k || !referenceCount;
+  if (layers.disabled) layers.checked = false;
+  const surcharge = line === "directapi" && layers.checked ? 3 : 0;
+  document.getElementById("nb3Hint").textContent = is8k ? "8K 不支持分层输出"
+    : !referenceCount ? "上传参考图后可开启分层输出"
+    : line === "directapi" ? "分层输出每张加收 3 点" : "";
+  return { background, thinking: thinking.value, search: document.getElementById("nb3Search").checked,
+    layers: layers.checked, surcharge, routeK };
+}
+
 function getClassicQuantity() {
   const value = Number.parseInt(
     document.getElementById("qtyPill")?.getAttribute("data-selected-value") || "1",
@@ -2391,7 +2419,8 @@ function getClassicCurrentPricing() {
   const route = getClassicSelectedRoute(model);
   const size = getClassicCurrentSize(model);
   const quantity = getClassicQuantity();
-  const unitCost = getClassicRouteCost(route, size, model?.selectorCost || 0);
+  const nano = getClassicNanoSettings(model, route, size, refImages.length);
+  const unitCost = getClassicRouteCost(route, size, model?.selectorCost || 0) + (nano?.surcharge || 0);
   return {
     model,
     route,

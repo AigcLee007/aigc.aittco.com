@@ -1109,6 +1109,23 @@ body {
   border: 1px solid #374151;
   border-radius: 6px;
 }
+#nb3Settings .nb3-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  color: #e5e7eb;
+  cursor: pointer;
+}
+#nb3Settings input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #8b5cf6;
+}
+#nb3Settings .nb3-toggle:has(:disabled) { color: #9ca3af; cursor: default; }
+#nb3Hint { grid-column: 1 / -1; color: #aeb6c6; font-size: 11px; }
+#nb3Hint:empty { display: none; }
 .classic-model-brand img {
   width: 16px;
   height: 16px;

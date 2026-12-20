@@ -13,6 +13,7 @@
     "2k": "2K (高清)",
     "3k": "3K (高精)",
     "4k": "4K (超清)",
+    "8k": "8K (超高清)",
   };
   const MODEL_ICONS = {
     banana: "🍌🍌",
@@ -652,7 +653,7 @@
   });
   const normalizeSizeKey = (value) => {
     const normalized = String(value || "").trim().toLowerCase();
-    return ["1k", "2k", "4k", "720p", "1080p"].includes(normalized) ? normalized : "";
+    return ["1k", "2k", "4k", "8k", "720p", "1080p"].includes(normalized) ? normalized : "";
   };
   const normalizeSizeOverrides = (overrides) => {
     const next = {};
@@ -1082,6 +1083,9 @@
         });
       }
     });
+    const nano = selectedModel.id === "nano-banana-3"
+      ? getClassicNanoSettings(selectedModel, selectedRoute, size, parts.length - 1)
+      : null;
     return {
       model: String(selectedModel.requestModel || selectedModel.id || "").trim(),
       modelId: selectedModel.id,
@@ -1092,6 +1096,13 @@
       aspect_ratio: ratio,
       image_size: String(size || "1K").trim().toUpperCase(),
       strict_native_config: true,
+      ...(nano ? {
+        output_format: "IMAGE_ONLY",
+        image_background: nano.background,
+        thinking_level: nano.thinking,
+        ...(nano.search ? { google_search: true } : {}),
+        ...(nano.layers ? { layers: true } : {}),
+      } : {}),
       n: quantity,
       contents: [
         {
@@ -1102,8 +1113,10 @@
       generationConfig: {
         imageConfig: {
           aspectRatio: ratio,
+          ...(nano && !nano.routeK ? { background: nano.background } : {}),
           imageSize: String(size || "1K").trim().toUpperCase(),
         },
+        ...(nano ? { thinkingConfig: { thinkingLevel: nano.thinking } } : {}),
         candidateCount: quantity,
       },
     };
@@ -1351,8 +1364,9 @@
       }
     }
     if (badgeEl) {
-      const supports4k = (currentModel?.sizeOptions || []).includes("4k");
-      badgeEl.style.display = supports4k ? "inline-flex" : "none";
+      const sizes = currentModel ? getRouteSizeOptions(currentModel, getCurrentRoute()) : [];
+      badgeEl.textContent = sizes.includes("8k") ? "8K" : "4K";
+      badgeEl.style.display = sizes.includes("8k") || sizes.includes("4k") ? "inline-flex" : "none";
     }
   };
   const syncClassicPriceUi = () => {
@@ -2984,7 +2998,9 @@
             storageStatus: rawJson.storage_status || '', cloudExpiresAt: completedAt ? completedAt + 4 * 60 * 60 * 1000 : 0 };
           const uiSettlements = window.classicImageJobUiSettlements || (window.classicImageJobUiSettlements = new Map());
           const slotCountKey = `${sessionAtStart}:${resultTaskId}:outputs:${options.runToken || 0}`;
-          if (rawJson.modelId === "midjourney-v8.2" && imageUrls.length > expectedCount &&
+          const multiOutput = rawJson.modelId === "midjourney-v8.2" ||
+            (rawJson.modelId === "nano-banana-3" && rawJson.layers === true);
+          if (multiOutput && imageUrls.length > expectedCount &&
             canUpdateMainUi(options.runToken, trackUi) && !uiSettlements.has(slotCountKey)) {
             const extra = imageUrls.length - expectedCount;
             totalBatchSize += extra;

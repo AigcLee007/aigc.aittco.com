@@ -23,7 +23,7 @@
         document.documentElement.classList.add("classic-vip-mode");
       }
     </script>
-    <link rel="stylesheet" href="/classic-app/style.css?v=classic_private_v4" />
+    <link rel="stylesheet" href="/classic-app/style.css?v=classic_private_v4_nb3" />
   </head>
   <body>
     <div class="top-controls">
@@ -483,6 +483,27 @@
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div id="nb3Settings" class="animation-settings" hidden onchange="updateCurrentPriceCard()">
+              <label>背景
+                <select id="nb3Background">
+                  <option value="AUTO">自动</option>
+                  <option value="OPAQUE">不透明</option>
+                  <option value="TRANSPARENT">透明</option>
+                </select>
+              </label>
+              <label>推理强度
+                <select id="nb3Thinking">
+                  <option value="LOW">LOW</option>
+                  <option value="MINIMAL">MINIMAL</option>
+                  <option value="MEDIUM" selected>MEDIUM</option>
+                  <option value="HIGH">HIGH</option>
+                </select>
+              </label>
+              <label class="nb3-toggle"><input type="checkbox" id="nb3Search">网页搜索</label>
+              <label class="nb3-toggle"><input type="checkbox" id="nb3Layers" aria-describedby="nb3Hint">分层输出</label>
+              <small id="nb3Hint" aria-live="polite"></small>
             </div>
 
             <div id="gptAnimationSettings" class="animation-settings" hidden>
@@ -1225,10 +1246,10 @@
     <script src="/classic-app/image-job-client.js?v=classic_transfer_v2"></script>
     <script src="/classic-app/image-quality-policy.js?v=classic_quality_v1"></script>
     <script src="/shared/announcement-markup.js?v=ann_markup_v1"></script>
-    <script src="/classic-app/script.js?v=classic_private_v6"></script>
+    <script src="/classic-app/script.js?v=classic_private_v6_nb3"></script>
     <script src="/classic-app/result-assets.js?v=classic_private_v3"></script>
     <script src="/shared/compare-slider.js?v=compare_v1"></script>
     <script src="/classic-app/upscale.js?v=classic_upscale_v3"></script>
-    <script src="/classic-app/unified-bridge.js?v=classic_live_v5"></script>
+    <script src="/classic-app/unified-bridge.js?v=classic_live_v5_nb3"></script>
   </body>
 </html>

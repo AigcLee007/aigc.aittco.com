@@ -247,6 +247,18 @@ test('VIP managed multi-output success retains every output and settles each slo
   assert.equal(h.scope.activeTasksCount, 0);
 });
 
+test('Classic counts all Nano Banana 3 layers from one submission', async () => {
+  const images = ['/foreground.png', '/background.png', '/shadow.png'];
+  const h = pollHarness(async () => ({ task_id: 'job-layers', modelId: 'nano-banana-3', layers: true, status: 'succeeded', images }));
+  h.scope.canUpdateMainUi = (_token, tracked) => tracked;
+  h.scope.totalBatchSize = 1;
+  await h.scope.pollSingleTask('job-layers', '', '2K', 1, { liveTaskId: 'live-layers', trackUi: true, runToken: 5 });
+  await h.pending.shift()();
+  assert.equal(h.scope.totalBatchSize, images.length);
+  assert.equal(h.scope.activeTasksCount, 0);
+  assert.deepEqual(h.completed.map(([, url]) => url), images);
+});
+
 test('one Midjourney submission settles four classic results without counting the job twice', async () => {
   const images = ['/one.png', '/two.png', '/three.png', '/four.png'];
   const h = pollHarness(async () => ({ task_id: 'job-mj', modelId: 'midjourney-v8.2', status: 'succeeded', images }));
@@ -283,4 +295,56 @@ test('VIP recovered admission refusal stops polling with the personal queue mess
   assert.equal(h.failed[0][1],'queue full');
   assert.equal(h.scope.activeTaskPollers.size,0);
   assert.equal(h.pending.length,0);
+});
+
+test('Classic Nano Banana 3 uses route sizes, native controls and per-image layer pricing', () => {
+  const { JSDOM } = require('jsdom');
+  const { window } = new JSDOM(fs.readFileSync('public/classic-app/index.html', 'utf8'));
+  const document = window.document;
+  const script = fs.readFileSync('public/classic-app/script.js', 'utf8');
+  const model = require('./config/imageModels.json').models.find(m => m.id === 'nano-banana-3');
+  const routes = require('./config/imageRoutes.json').routes.filter(r => r.modelFamily === model.id);
+  const scope = { document, window, toPointNumber: Number, refImages: ['data:image/png;base64,YQ=='],
+    getClassicModelConfig: () => model, getClassicSelectedRoute: () => scope.route,
+    getClassicCurrentSize: () => scope.size, getClassicQuantity: () => 2, normalizeClassicSize: s => s.toLowerCase() };
+  const section = (src, start, end) => src.slice(src.indexOf(start), src.indexOf(end, src.indexOf(start)));
+  vm.runInNewContext([
+    section(bridgeSource, 'const normalizeSizeKey =', 'const getAllModels ='),
+    section(bridgeSource, 'const getRouteSizeOptions =', 'const getClassicRequestModelForSize ='),
+    section(bridgeSource, 'const buildClassicGeminiPayload =', 'const createClassicCollageFromSrcs ='),
+    section(script, 'function getClassicRouteCost(', 'function getClassicQuantity('),
+    section(script, 'function getClassicCurrentPricing(', 'function updateCurrentPriceCard('),
+    'Object.assign(this, {normalizeRoute, getRouteSizeOptions, buildClassicGeminiPayload, getClassicCurrentPricing});'
+  ].join('\n'), scope);
+  const byId = id => document.getElementById(id);
+  const request = (selectedModel = model) => scope.buildClassicGeminiPayload({ selectedModel, selectedRoute: scope.route,
+    size: scope.size.toUpperCase(), ratio: '16:9', prompt: 'valley', quantity: 1, referenceImages: scope.refImages });
+  for (const raw of routes) {
+    scope.route = scope.normalizeRoute(raw);
+    assert.ok(scope.getRouteSizeOptions(model, scope.route).includes('8k'), raw.line);
+    scope.size = '2k';
+    scope.getClassicCurrentPricing();
+    byId('nb3Background').value = 'TRANSPARENT';
+    byId('nb3Thinking').value = raw.line === 'routek' ? 'MINIMAL' : 'HIGH';
+    byId('nb3Search').checked = byId('nb3Layers').checked = true;
+    const payload = request();
+    assert.equal(payload.layers, true);
+    assert.equal(payload.google_search, true);
+    assert.equal(payload.image_background, 'TRANSPARENT');
+    assert.equal(payload.generationConfig.imageConfig.background, raw.line === 'routek' ? undefined : 'TRANSPARENT');
+    assert.equal(payload.thinking_level, raw.line === 'routek' ? 'MINIMAL' : 'HIGH');
+    assert.equal(payload.generationConfig.thinkingConfig.thinkingLevel, payload.thinking_level);
+    assert.equal(scope.getClassicCurrentPricing().totalCost, 2 * (raw.sizeOverrides['2k'].pointCost + (raw.line === 'directapi' ? 3 : 0)));
+    scope.size = '8k';
+    assert.equal(scope.getClassicCurrentPricing().unitCost, raw.sizeOverrides['8k'].pointCost);
+    assert.equal(byId('nb3Layers').disabled, true);
+    assert.equal(request().layers, undefined);
+    assert.equal(request().generationConfig.imageConfig.imageSize, '8K');
+    assert.equal(request({ id: 'nano-banana' }).thinking_level, undefined);
+  }
+  scope.size = '2k';
+  scope.refImages = [];
+  assert.equal(request().layers, undefined);
+  assert.equal(byId('nb3Layers').disabled, true);
+  window.close();
 });
