@@ -18,10 +18,16 @@ const createManagedCatalogHarness = (overrides = {}) => {
     ...(overrides.routeOverrides?.[route.id] || (route.id === "seedream-5.5-mouxihub" ? overrides : {})),
   }));
   const changes = [];
+  const markers = new Set();
   const execute = async (sql, params = []) => {
     const text = sql.replace(/\s+/g, " ").trim();
     if (text.startsWith("CREATE TABLE")) return [{}];
-    if (text.startsWith("INSERT IGNORE INTO image_catalog_initialization")) return [{ affectedRows: 1 }];
+    if (text.startsWith("INSERT IGNORE INTO image_catalog_initialization")) {
+      if (markers.has(params[0])) return [{ affectedRows: 0 }];
+      markers.add(params[0]);
+      return [{ affectedRows: 1 }];
+    }
+    if (text.startsWith("SELECT initialized_at")) return [[{ initialized_at: "existing" }]];
     if (text.startsWith("SHOW COLUMNS")) return [[{ Type: "decimal(10,1)" }]];
     if (text.startsWith("SELECT")) {
       return [rows.filter((row) => !text.includes("WHERE route_id = ?") || row.route_id === params[0])
@@ -74,6 +80,7 @@ describe("Seedream Mouxihub managed catalog upgrade", () => {
       point_cost: 7, is_default_route: 1,
     });
     const store = harness.loadStore();
+    await store.migrateLegacyImageRoutes();
     const catalog = await store.getImageRouteCatalog();
     const publicRoute = catalog.routes.find((route) => route.id === "seedream-5.5-mouxihub");
     expect(publicRoute).toMatchObject({ label: "官转线路", line: "官转线路", upstreamModel: "seedream-v5.5" });
@@ -90,7 +97,9 @@ describe("Seedream Mouxihub managed catalog upgrade", () => {
     const { loadStore } = createManagedCatalogHarness({
       label: "我的专线", line_value: "官转线路", upstream_model: "seedream-5.5", is_active: 0,
     });
-    const route = await loadStore().getImageRouteById("seedream-5.5-mouxihub");
+    const store = loadStore();
+    await store.migrateLegacyImageRoutes();
+    const route = await store.getImageRouteById("seedream-5.5-mouxihub");
     expect(route).toMatchObject({ label: "我的专线", line: "官转线路", upstreamModel: "seedream-v5.5", isActive: false });
   });
 
@@ -100,7 +109,9 @@ describe("Seedream Mouxihub managed catalog upgrade", () => {
       { label: "眸析云", line_value: "眸析云", upstream_model: "seedream-5.5", base_url: "https://other.example" },
     ]) {
       const { loadStore, changes } = createManagedCatalogHarness(overrides);
-      const route = await loadStore().getImageRouteById("seedream-5.5-mouxihub");
+      const store = loadStore();
+      await store.migrateLegacyImageRoutes();
+      const route = await store.getImageRouteById("seedream-5.5-mouxihub");
       expect(route).toMatchObject({ label: overrides.label, line: overrides.line_value, upstreamModel: overrides.upstream_model });
       expect(changes.filter((change) => change.routeId === "seedream-5.5-mouxihub")).toHaveLength(0);
     }
@@ -124,7 +135,9 @@ describe("Nano banana 3 managed catalog upgrade", () => {
       },
     });
 
-    const route = await loadStore().getImageRouteById(routeId, { includeInactive: true, includeSecrets: true });
+    const store = loadStore();
+    await store.migrateLegacyImageRoutes();
+    const route = await store.getImageRouteById(routeId, { includeInactive: true, includeSecrets: true });
 
     expect(route).toMatchObject({
       transport: "gemini-native",
@@ -162,7 +175,9 @@ describe("Nano banana 3 managed catalog upgrade", () => {
       const { loadStore, changes } = createManagedCatalogHarness({
         routeOverrides: { [routeId]: routeOverride },
       });
-      const route = await loadStore().getImageRouteById(routeId);
+      const store = loadStore();
+      await store.migrateLegacyImageRoutes();
+      const route = await store.getImageRouteById(routeId);
       expect(route.transport).toBe(routeOverride.transport);
       if (routeOverride.generate_path) expect(route.generatePath).toBe(routeOverride.generate_path);
       if (routeOverride.base_url) expect(route.baseUrl).toBe(routeOverride.base_url);
@@ -191,6 +206,7 @@ describe("legacy Nano Banana Pro route family migration", () => {
     }
 
     const store = loadStore();
+    await store.migrateLegacyImageRoutes();
     const migrated = await store.getImageRouteCatalog();
 
     for (const [routeId, label, baseUrl, upstreamModel, apiKeyEnv, pointCost] of legacyRoutes) {
@@ -208,7 +224,9 @@ describe("legacy Nano Banana Pro route family migration", () => {
 describe("image route store schema seeding", () => {
   it("preserves the Wukong 8K-only override in managed route reads", async () => {
     const { loadStore } = createManagedCatalogHarness();
-    const route = await loadStore().getImageRouteById("gemini-nano-banana-3-wukong-8k");
+    const store = loadStore();
+    await store.migrateLegacyImageRoutes();
+    const route = await store.getImageRouteById("gemini-nano-banana-3-wukong-8k");
 
     expect(route).toMatchObject({
       transport: "gemini-native",
@@ -221,14 +239,16 @@ describe("image route store schema seeding", () => {
     expect(Object.keys(route.sizeOverrides)).toEqual(["8k"]);
   });
 
-  it("adds only static routes missing from the managed catalog", () => {
-    const source = fs.readFileSync(path.join(__dirname, "imageRouteStore.cjs"), "utf8");
-
-    assert.ok(source.includes("const missingRows = getMissingStaticRows("));
-    assert.ok(source.includes('SELECT route_id, model_family, line_value, is_default_route, is_default_nano_banana_line FROM image_routes'));
-    assert.ok(source.includes("image-routes-nano-banana-family-reconciliation"));
-    assert.ok(source.includes('"nano-banana-pro", "nano-banana", false'));
-    assert.ok(source.includes('"gemini-nano-banana-3", "nano-banana-3", true'));
+  it("never changes or recreates Nano Banana Pro routes during normal startup", async () => {
+    const { rows, changes, loadStore } = createManagedCatalogHarness();
+    const old = rows.filter(row => row.model_family === "nano-banana");
+    expect(old).toHaveLength(4);
+    await loadStore().ensureImageRouteSchema();
+    expect(old.every(row => row.is_active === 1)).toBe(true);
+    for (const row of old) rows.splice(rows.indexOf(row), 1);
+    await loadStore().ensureImageRouteSchema();
+    expect(rows.some(row => row.model_family === "nano-banana")).toBe(false);
+    expect(changes).toEqual([]);
   });
 
   it("skips existing IDs and family-line duplicates without changing existing defaults", () => {
@@ -266,7 +286,7 @@ describe("image route store schema seeding", () => {
     );
   });
 
-  it("restores the deleted Seedream-5-pro stable route from the runtime catalog", () => {
+  it("includes Seedream-5-pro stable in a fresh catalog", () => {
     const { getMissingStaticRows } = require("./imageRouteStore.cjs");
     const route = require("./config/imageRoutes.json").routes.find(
       (item) => item.id === "seedream-5-pro-visionary-stable",

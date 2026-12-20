@@ -11,12 +11,12 @@
 
 ## 部署
 
-现有稳定线路继续使用 `Midjourney-v8.2-osodm-wending` 所配置的 Midjourney 分组 Key。部署后应用启动时会同步 MySQL 目录。同步只修改 Midjourney 模型和两条线路，保留已有 Key、旧任务和历史账单。
+现有稳定线路继续使用 `Midjourney-v8.2-osodm-wending` 所配置的 Midjourney 分组 Key。普通部署沿用 MySQL 中的线路，启动时不再自动同步。
 
-如需手动查看迁移状态，在新版本容器运行以下命令。加 `--apply` 可重复执行同步。
+如需手动查看迁移状态，在新版本容器运行以下命令。仅在需要恢复稳定线路时使用 `--apply`，它会创建或重新启用稳定线路、更新默认状态和价格，并停用旧特惠线路。
 
 ```sh
 docker compose exec -T app node scripts/activate-midjourney-v82-tehui.cjs
 ```
 
-上线核对线路目录只显示稳定线路且价格为 16 金币，再通过站内测试账户验证一组生成和扣费。
+上线核对线路目录与管理后台中的启用状态和价格一致，再通过站内测试账户验证一组生成和扣费。

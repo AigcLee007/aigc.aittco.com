@@ -9,16 +9,10 @@ const ensureCatalogInitializationSchema = async (pool) => {
   `);
 };
 
-const initializeCatalogOnce = async (
+const finishInitialization = async (
   connection,
   { catalogName, countSql, seed, seedAlways = false },
 ) => {
-  const [claim] = await connection.execute(
-    `INSERT IGNORE INTO ${INITIALIZATION_TABLE} (catalog_name) VALUES (?)`,
-    [catalogName],
-  );
-  if (Number(claim?.affectedRows || 0) !== 1) return false;
-
   if (seedAlways) {
     await seed();
   } else {
@@ -33,7 +27,41 @@ const initializeCatalogOnce = async (
   return true;
 };
 
+const initializeCatalogOnce = async (connection, options) => {
+  const [claim] = await connection.execute(
+    `INSERT IGNORE INTO ${INITIALIZATION_TABLE} (catalog_name) VALUES (?)`,
+    [options.catalogName],
+  );
+  if (Number(claim?.affectedRows || 0) !== 1) return false;
+  return finishInitialization(connection, options);
+};
+
+const registerRouteCatalog = async (pool, { catalogName, tableName }) => {
+  await ensureCatalogInitializationSchema(pool);
+
+  // Record whether the route table already exists before creating it. An older
+  // installation may legitimately have an empty table and no initialization marker.
+  await pool.execute(
+    `INSERT IGNORE INTO ${INITIALIZATION_TABLE} (catalog_name, initialized_at)
+     VALUES (?, IF(EXISTS(
+       SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?
+     ), UTC_TIMESTAMP(3), NULL))`,
+    [catalogName, tableName],
+  );
+};
+
+const initializeRouteCatalogOnce = async (connection, options) => {
+  const [rows] = await connection.execute(
+    `SELECT initialized_at FROM ${INITIALIZATION_TABLE} WHERE catalog_name = ? FOR UPDATE`,
+    [options.catalogName],
+  );
+  if (rows[0]?.initialized_at !== null) return false;
+  return finishInitialization(connection, options);
+};
+
 module.exports = {
   ensureCatalogInitializationSchema,
   initializeCatalogOnce,
+  initializeRouteCatalogOnce,
+  registerRouteCatalog,
 };

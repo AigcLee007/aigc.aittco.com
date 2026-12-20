@@ -1,5 +1,5 @@
 const staticCatalog = require("./config/imageRoutes.json");
-const { initializeCatalogOnce } = require("./imageCatalogInitialization.cjs");
+const { initializeCatalogOnce, registerRouteCatalog, initializeRouteCatalogOnce } = require("./imageCatalogInitialization.cjs");
 const { isMouxihubMidjourneyRoute } = require("./mouxihubMidjourneyApi.cjs");
 const {
   normalizeImageRouteCompatibility,
@@ -200,7 +200,7 @@ const normalizeStaticRoute = (route, index) => ({
   supported_qualities: stringifySupportedQualities(route.supportedQualities),
   result_kind: normalizeResultKind(route.resultKind, route.baseUrl),
   sort_order: index,
-  is_active: true,
+  is_active: parseBoolean(route.isActive, true),
   is_default_route:
     parseBoolean(route.isDefaultRoute, false) ||
     trimToString(route.id) === trimToString(staticCatalog.defaultRouteId || ""),
@@ -352,6 +352,7 @@ const ensureImageRouteSchema = async () => {
   if (!routeSchemaPromise) {
     routeSchemaPromise = (async () => {
       const pool = await getPool();
+      await registerRouteCatalog(pool, { catalogName: "image-routes", tableName: "image_routes" });
       await pool.execute(`
         CREATE TABLE IF NOT EXISTS image_routes (
           route_id VARCHAR(120) PRIMARY KEY,
@@ -374,6 +375,7 @@ const ensureImageRouteSchema = async () => {
           point_cost DECIMAL(10,1) NOT NULL DEFAULT 0,
           size_overrides LONGTEXT NULL,
           supported_qualities LONGTEXT NULL,
+          result_kind VARCHAR(16) NULL,
           sort_order INT NOT NULL DEFAULT 0,
           is_active TINYINT(1) NOT NULL DEFAULT 1,
           is_default_route TINYINT(1) NOT NULL DEFAULT 0,
@@ -434,190 +436,201 @@ const ensureImageRouteSchema = async () => {
             AFTER supported_qualities
         `);
       }
-      await withTransaction(async (connection) => {
-        const [existingRows] = await connection.execute(
-          "SELECT route_id, model_family, line_value, is_default_route, is_default_nano_banana_line FROM image_routes",
-        );
-        const missingRows = getMissingStaticRows(buildStaticRows(), existingRows || []);
-        const nowDb = toDbDateTime();
-        for (const row of missingRows) {
-          await connection.execute(
-            `
-              INSERT INTO image_routes (
-                route_id, label, description, model_family, line_value,
-                transport, mode, base_url, generate_path, task_path,
-                edit_path, chat_path, upstream_model, use_request_model,
-                allow_user_api_key_without_login,
-                api_key, api_key_env, point_cost, size_overrides, supported_qualities,
-                sort_order, is_active,
-                is_default_route, is_default_nano_banana_line, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `,
-            [
-              row.route_id,
-              row.label,
-              row.description,
-              row.model_family,
-              row.line_value,
-              row.transport,
-              row.mode,
-              row.base_url,
-              row.generate_path,
-              row.task_path,
-              row.edit_path,
-              row.chat_path,
-              row.upstream_model,
-              row.use_request_model ? 1 : 0,
-              row.allow_user_api_key_without_login ? 1 : 0,
-              row.api_key,
-              row.api_key_env,
-              row.point_cost,
-              row.size_overrides,
-              row.supported_qualities,
-              row.sort_order,
-              row.is_active ? 1 : 0,
-              row.is_default_route ? 1 : 0,
-              row.is_default_nano_banana_line ? 1 : 0,
-              nowDb,
-              nowDb,
-            ],
-          );
-        }
-        // Repair the defaults shipped before ff5c271 for already-managed catalogs.
-        // Compare each old value so administrator edits and credentials stay intact.
-        const seedreamMouxihub = getStaticRouteDefaults("seedream-5.5-mouxihub");
-        if (seedreamMouxihub) {
-          for (const [column, previousValue, nextValue] of [
-            ["label", "眸析云", seedreamMouxihub.label],
-            ["line_value", "眸析云", seedreamMouxihub.line_value],
-            ["upstream_model", "seedream-5.5", seedreamMouxihub.upstream_model],
-          ]) {
-            if (previousValue === nextValue) continue;
+      await withTransaction((connection) => initializeRouteCatalogOnce(connection, {
+        catalogName: "image-routes",
+        countSql: "SELECT COUNT(*) AS total FROM image_routes",
+        seed: async () => {
+          const nowDb = toDbDateTime();
+          for (const row of getMissingStaticRows(buildStaticRows())) {
             await connection.execute(
-              `UPDATE image_routes SET ${column} = ?, updated_at = ? WHERE route_id = ? AND model_family = ? AND base_url = ? AND ${column} = ?`,
-              [nextValue, nowDb, seedreamMouxihub.route_id, seedreamMouxihub.model_family, seedreamMouxihub.base_url, previousValue],
-            );
-          }
-        }
-
-        const nanoBanana3Defaults = getStaticRouteDefaults("gemini-nano-banana-3-default");
-        const legacyNanoBanana3GeneratePath = "/v1/images/generations?async=true";
-        if (nanoBanana3Defaults) {
-          const [existingNanoBanana3Rows] = await connection.execute(
-            "SELECT model_family, base_url, transport, generate_path FROM image_routes WHERE route_id = ? LIMIT 1",
-            [nanoBanana3Defaults.route_id],
-          );
-          const existingNanoBanana3 = existingNanoBanana3Rows?.[0];
-          if (
-            existingNanoBanana3?.model_family === nanoBanana3Defaults.model_family &&
-            existingNanoBanana3?.base_url === nanoBanana3Defaults.base_url &&
-            existingNanoBanana3?.transport === "openai-image" &&
-            existingNanoBanana3?.generate_path === legacyNanoBanana3GeneratePath
-          ) {
-            await connection.execute(
-              `UPDATE image_routes
-               SET transport = ?, generate_path = ?, updated_at = ?
-               WHERE route_id = ? AND model_family = ? AND base_url = ?
-                 AND transport = ? AND generate_path = ?`,
+              `
+                INSERT INTO image_routes (
+                  route_id, label, description, model_family, line_value,
+                  transport, mode, base_url, generate_path, task_path,
+                  edit_path, chat_path, upstream_model, use_request_model,
+                  allow_user_api_key_without_login,
+                  api_key, api_key_env, point_cost, size_overrides, supported_qualities,
+                  result_kind, sort_order, is_active,
+                  is_default_route, is_default_nano_banana_line, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              `,
               [
-                nanoBanana3Defaults.transport,
-                nanoBanana3Defaults.generate_path,
+                row.route_id,
+                row.label,
+                row.description,
+                row.model_family,
+                row.line_value,
+                row.transport,
+                row.mode,
+                row.base_url,
+                row.generate_path,
+                row.task_path,
+                row.edit_path,
+                row.chat_path,
+                row.upstream_model,
+                row.use_request_model ? 1 : 0,
+                row.allow_user_api_key_without_login ? 1 : 0,
+                row.api_key,
+                row.api_key_env,
+                row.point_cost,
+                row.size_overrides,
+                row.supported_qualities,
+                row.result_kind,
+                row.sort_order,
+                row.is_active ? 1 : 0,
+                row.is_default_route ? 1 : 0,
+                row.is_default_nano_banana_line ? 1 : 0,
                 nowDb,
-                nanoBanana3Defaults.route_id,
-                nanoBanana3Defaults.model_family,
-                nanoBanana3Defaults.base_url,
-                "openai-image",
-                legacyNanoBanana3GeneratePath,
+                nowDb,
               ],
             );
           }
-        }
-
-        const rollDekRouteIds = [
-          "gpt-image-2.5-sunburst-native",
-          "gpt-image-2.5-sunburst-max",
-        ];
-        for (const routeId of rollDekRouteIds) {
-          const defaults = getStaticRouteDefaults(routeId);
-          if (!defaults?.size_overrides) continue;
-          const [existingRouteRows] = await connection.execute(
-            "SELECT size_overrides FROM image_routes WHERE route_id = ? LIMIT 1",
-            [routeId],
-          );
-          if (!existingRouteRows?.[0] || !hasLegacyRollDekSizeModels(existingRouteRows[0].size_overrides)) {
-            continue;
-          }
-          await connection.execute(
-            "UPDATE image_routes SET size_overrides = ?, updated_at = ? WHERE route_id = ?",
-            [defaults.size_overrides, nowDb, routeId],
-          );
-        }
-
-        const mouxihubRouteId = "gpt-image-2.6-sunburst-mouxihub";
-        const mouxihubDefaults = getStaticRouteDefaults(mouxihubRouteId);
-        const mouxihub4kPointCost = normalizeSizeOverrides(mouxihubDefaults?.size_overrides)["4k"]?.pointCost;
-        if (mouxihub4kPointCost === 6) {
-          const [existingRouteRows] = await connection.execute(
-            "SELECT size_overrides FROM image_routes WHERE route_id = ? LIMIT 1",
-            [mouxihubRouteId],
-          );
-          const upgradedOverrides = upgradeSizeOverridePointCost(
-            existingRouteRows?.[0]?.size_overrides,
-            "4k",
-            4,
-            mouxihub4kPointCost,
-          );
-          if (upgradedOverrides) {
-            await connection.execute(
-              "UPDATE image_routes SET size_overrides = ?, updated_at = ? WHERE route_id = ?",
-              [stringifySizeOverrides(upgradedOverrides), nowDb, mouxihubRouteId],
-            );
-          }
-        }
-        await initializeCatalogOnce(connection, {
-          catalogName: "image-routes-nano-banana-family-reconciliation",
-          seedAlways: true,
-          seed: async () => {
-            const staticRows = buildStaticRows();
-            const migrations = [
-              ...staticRows
-                .filter((row) => row.model_family === "nano-banana")
-                .map((row) => [row.route_id, "nano-banana-pro", "nano-banana", false]),
-              ...staticRows
-                .filter((row) => row.model_family === "nano-banana-3")
-                .map((row) => [row.route_id, "gemini-nano-banana-3", "nano-banana-3", true]),
-              ...staticRows
-                .filter((row) => row.model_family === "gemini-nano-banana-3")
-                .map((row) => [row.route_id, "gemini-nano-banana-3", "nano-banana-3", true]),
-            ];
-            for (const [routeId, legacyFamily, currentFamily, clearDefault] of migrations) {
-              await connection.execute(
-                clearDefault
-                  ? "UPDATE image_routes SET model_family = ?, is_default_route = ?, updated_at = ? WHERE route_id = ? AND model_family = ?"
-                  : "UPDATE image_routes SET model_family = ?, updated_at = ? WHERE route_id = ? AND model_family = ?",
-                clearDefault
-                  ? [currentFamily, 0, nowDb, routeId, legacyFamily]
-                  : [currentFamily, nowDb, routeId, legacyFamily],
-              );
-            }
-          },
-        });
-        await initializeCatalogOnce(connection, {
-          catalogName: "image-routes-nano-banana-pro-family-normalization",
-          seedAlways: true,
-          seed: async () => {
-            await connection.execute(
-              "UPDATE image_routes SET model_family = ?, updated_at = ? WHERE model_family = ?",
-              ["nano-banana", nowDb, "nano-banana-pro"],
-            );
-          },
-        });
-      });
-    })();
+        },
+      }));
+    })().catch((error) => {
+      routeSchemaPromise = null;
+      throw error;
+    });
   }
-
   await routeSchemaPromise;
   return true;
+};
+
+// Explicit maintenance only. Starting the application must not rewrite managed routes.
+const migrateLegacyImageRoutes = async () => {
+  if (!await ensureImageRouteSchema()) return;
+  await withTransaction(async (connection) => {
+    const nowDb = toDbDateTime();
+    // Repair the defaults shipped before ff5c271 for already-managed catalogs.
+    // Compare each old value so administrator edits and credentials stay intact.
+    const seedreamMouxihub = getStaticRouteDefaults("seedream-5.5-mouxihub");
+    if (seedreamMouxihub) {
+      for (const [column, previousValue, nextValue] of [
+        ["label", "眸析云", seedreamMouxihub.label],
+        ["line_value", "眸析云", seedreamMouxihub.line_value],
+        ["upstream_model", "seedream-5.5", seedreamMouxihub.upstream_model],
+      ]) {
+        if (previousValue === nextValue) continue;
+        await connection.execute(
+          `UPDATE image_routes SET ${column} = ?, updated_at = ? WHERE route_id = ? AND model_family = ? AND base_url = ? AND ${column} = ?`,
+          [nextValue, nowDb, seedreamMouxihub.route_id, seedreamMouxihub.model_family, seedreamMouxihub.base_url, previousValue],
+        );
+      }
+    }
+
+    const nanoBanana3Defaults = getStaticRouteDefaults("gemini-nano-banana-3-default");
+    const legacyNanoBanana3GeneratePath = "/v1/images/generations?async=true";
+    if (nanoBanana3Defaults) {
+      const [existingNanoBanana3Rows] = await connection.execute(
+        "SELECT model_family, base_url, transport, generate_path FROM image_routes WHERE route_id = ? LIMIT 1",
+        [nanoBanana3Defaults.route_id],
+      );
+      const existingNanoBanana3 = existingNanoBanana3Rows?.[0];
+      if (
+        existingNanoBanana3?.model_family === nanoBanana3Defaults.model_family &&
+        existingNanoBanana3?.base_url === nanoBanana3Defaults.base_url &&
+        existingNanoBanana3?.transport === "openai-image" &&
+        existingNanoBanana3?.generate_path === legacyNanoBanana3GeneratePath
+      ) {
+        await connection.execute(
+          `UPDATE image_routes
+           SET transport = ?, generate_path = ?, updated_at = ?
+           WHERE route_id = ? AND model_family = ? AND base_url = ?
+             AND transport = ? AND generate_path = ?`,
+          [
+            nanoBanana3Defaults.transport,
+            nanoBanana3Defaults.generate_path,
+            nowDb,
+            nanoBanana3Defaults.route_id,
+            nanoBanana3Defaults.model_family,
+            nanoBanana3Defaults.base_url,
+            "openai-image",
+            legacyNanoBanana3GeneratePath,
+          ],
+        );
+      }
+    }
+
+    const rollDekRouteIds = [
+      "gpt-image-2.5-sunburst-native",
+      "gpt-image-2.5-sunburst-max",
+    ];
+    for (const routeId of rollDekRouteIds) {
+      const defaults = getStaticRouteDefaults(routeId);
+      if (!defaults?.size_overrides) continue;
+      const [existingRouteRows] = await connection.execute(
+        "SELECT size_overrides FROM image_routes WHERE route_id = ? LIMIT 1",
+        [routeId],
+      );
+      if (!existingRouteRows?.[0] || !hasLegacyRollDekSizeModels(existingRouteRows[0].size_overrides)) {
+        continue;
+      }
+      await connection.execute(
+        "UPDATE image_routes SET size_overrides = ?, updated_at = ? WHERE route_id = ?",
+        [defaults.size_overrides, nowDb, routeId],
+      );
+    }
+
+    const mouxihubRouteId = "gpt-image-2.6-sunburst-mouxihub";
+    const mouxihubDefaults = getStaticRouteDefaults(mouxihubRouteId);
+    const mouxihub4kPointCost = normalizeSizeOverrides(mouxihubDefaults?.size_overrides)["4k"]?.pointCost;
+    if (mouxihub4kPointCost === 6) {
+      const [existingRouteRows] = await connection.execute(
+        "SELECT size_overrides FROM image_routes WHERE route_id = ? LIMIT 1",
+        [mouxihubRouteId],
+      );
+      const upgradedOverrides = upgradeSizeOverridePointCost(
+        existingRouteRows?.[0]?.size_overrides,
+        "4k",
+        4,
+        mouxihub4kPointCost,
+      );
+      if (upgradedOverrides) {
+        await connection.execute(
+          "UPDATE image_routes SET size_overrides = ?, updated_at = ? WHERE route_id = ?",
+          [stringifySizeOverrides(upgradedOverrides), nowDb, mouxihubRouteId],
+        );
+      }
+    }
+    await initializeCatalogOnce(connection, {
+      catalogName: "image-routes-nano-banana-family-reconciliation",
+      seedAlways: true,
+      seed: async () => {
+        const staticRows = buildStaticRows();
+        const migrations = [
+          ...staticRows
+            .filter((row) => row.model_family === "nano-banana")
+            .map((row) => [row.route_id, "nano-banana-pro", "nano-banana", false]),
+          ...staticRows
+            .filter((row) => row.model_family === "nano-banana-3")
+            .map((row) => [row.route_id, "gemini-nano-banana-3", "nano-banana-3", true]),
+          ...staticRows
+            .filter((row) => row.model_family === "gemini-nano-banana-3")
+            .map((row) => [row.route_id, "gemini-nano-banana-3", "nano-banana-3", true]),
+        ];
+        for (const [routeId, legacyFamily, currentFamily, clearDefault] of migrations) {
+          await connection.execute(
+            clearDefault
+              ? "UPDATE image_routes SET model_family = ?, is_default_route = ?, updated_at = ? WHERE route_id = ? AND model_family = ?"
+              : "UPDATE image_routes SET model_family = ?, updated_at = ? WHERE route_id = ? AND model_family = ?",
+            clearDefault
+              ? [currentFamily, 0, nowDb, routeId, legacyFamily]
+              : [currentFamily, nowDb, routeId, legacyFamily],
+          );
+        }
+      },
+    });
+    await initializeCatalogOnce(connection, {
+      catalogName: "image-routes-nano-banana-pro-family-normalization",
+      seedAlways: true,
+      seed: async () => {
+        await connection.execute(
+          "UPDATE image_routes SET model_family = ?, updated_at = ? WHERE model_family = ?",
+          ["nano-banana", nowDb, "nano-banana-pro"],
+        );
+      },
+    });
+  });
 };
 
 const getStaticCatalog = ({ includeInactive = false, includeSecrets = false } = {}) => {
@@ -1174,6 +1187,7 @@ module.exports = {
   createManagedImageRoute,
   deleteManagedImageRoute,
   ensureImageRouteSchema,
+  migrateLegacyImageRoutes,
   fetchAdminRoutes,
   getImageRouteById,
   getImageRouteCatalog,

@@ -165,6 +165,7 @@ const attachTaskToGenerationRecord = async (recordId, taskId) => {
 const {
   createManagedImageRoute,
   deleteManagedImageRoute,
+  ensureImageRouteSchema,
   fetchAdminRoutes,
   getImageRouteById,
   getImageRouteCatalog,
@@ -174,6 +175,7 @@ const {
 const {
   createManagedImageModel,
   deleteManagedImageModel,
+  ensureImageModelSchema,
   fetchAdminImageModels,
   getImageModelById,
   getImageModelByRequestModel,
@@ -7543,23 +7545,11 @@ app.get("/{*splat}", (req, res) => {
 if (require.main === module) {
   const startServer = async () => {
     if (operationsDb.isMySqlConfigured()) {
-      const { activateMidjourney } = require("./scripts/activate-midjourney-v82-tehui.cjs");
-      const result = await activateMidjourney({ apply: true });
-      console.log("[Catalog] Midjourney sync:", result);
+      await ensureImageModelSchema();
+      await ensureImageRouteSchema();
     }
-    const { syncConfiguredMochiaiRoute, syncConfiguredAnimationRoute } = require("./scripts/activate-gpt-image-2-6-sunburst.cjs");
     void operationsDashboard.start();
     recoverImageJobsInBackground();
-    void syncConfiguredMochiaiRoute()
-      .then(result => {
-        if (result) console.log(`[Catalog] MochiAI GPT Image 2.6 sync: ${JSON.stringify(result)}`);
-      })
-      .catch(error => console.error(`[Catalog] MochiAI GPT Image 2.6 sync failed: ${error.message}`))
-      .then(syncConfiguredAnimationRoute)
-      .then(result => {
-        if (result) console.log(`[Catalog] GPT Image 2.6 animation sync: ${JSON.stringify(result)}`);
-      })
-      .catch(error => console.error(`[Catalog] GPT Image 2.6 animation sync failed: ${error.message}`));
     app.listen(PORT, () => {
       console.log(`Backend server running on http://localhost:${PORT}`);
       console.log(`   Upstream API: ${UPSTREAM_URL}`);
@@ -7569,7 +7559,7 @@ if (require.main === module) {
     });
   };
   void startServer().catch(error => {
-    console.error("[Catalog] Midjourney startup migration failed:", error.message);
+    console.error("[Catalog] Startup initialization failed:", error.message);
     process.exit(1);
   });
 }

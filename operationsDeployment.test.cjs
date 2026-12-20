@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 
-test('the MySQL-configured server syncs Midjourney and serves health checks on startup', async () => {
+test('the MySQL-configured server initializes catalogs without recreating managed routes and serves health checks on startup', async () => {
   const readyMarker = 'Startup health check passed';
   const child = spawn(process.execPath, ['-e', `
     const net = require('node:net');
@@ -12,6 +12,9 @@ test('the MySQL-configured server syncs Midjourney and serves health checks on s
     db.isMySqlConfigured = () => true;
     const models = require('./imageModelStore.cjs');
     const routes = require('./imageRouteStore.cjs');
+    const initialized = [];
+    models.ensureImageModelSchema = async () => initialized.push('models');
+    routes.ensureImageRouteSchema = async () => initialized.push('routes');
     const createdModels = [];
     const createdRoutes = [];
     models.getImageModelById = async () => null;
@@ -25,8 +28,8 @@ test('the MySQL-configured server syncs Midjourney and serves health checks on s
         try {
           const response = await fetch('http://127.0.0.1:' + this.address().port + '/api/health');
           const body = await response.json();
-          if (createdModels.includes('midjourney-v8.2-tehui')
-              && createdRoutes.includes('midjourney-v8.2-osodm-wending')
+          if (initialized.includes('models') && initialized.includes('routes')
+              && createdRoutes.length === 0
               && response.ok && body.status === 'ok') {
             console.log(${JSON.stringify(readyMarker)});
           } else {

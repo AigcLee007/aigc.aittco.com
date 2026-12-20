@@ -1,10 +1,10 @@
 const staticCatalog = require("./config/videoRoutes.json");
+const { registerRouteCatalog, initializeRouteCatalogOnce } = require("./imageCatalogInitialization.cjs");
 const { toNonNegativePoint } = require("./pointMath.cjs");
 const { fromDbDateTime, getPool, isMySqlConfigured, toDbDateTime, withTransaction } = require("./db.cjs");
 
 const VALID_TRANSPORTS = new Set(["openai-video", "mouxihub-video"]);
 const VALID_MODES = new Set(["async"]);
-const GROK_MOUXIHUB_ROUTE_ID = "grok-imagine-video-1.5-mouxihub";
 
 const trimToString = (value = "") => String(value ?? "").trim();
 const trimToNull = (value = "") => {
@@ -55,43 +55,6 @@ const buildStaticRows = () =>
   Array.isArray(staticCatalog.routes)
     ? staticCatalog.routes.map((route, index) => normalizeStaticRoute(route, index))
     : [];
-
-const syncGrokMouxihubRoute = async (connection, row, nowDb) => {
-  if (row.route_id !== GROK_MOUXIHUB_ROUTE_ID) return;
-
-  await connection.execute(
-    `
-      UPDATE video_routes
-      SET label = ?, description = ?, route_family = ?, line_value = ?, transport = ?, mode = ?,
-          base_url = ?, generate_path = ?, task_path = ?, content_path = ?, upstream_model = ?,
-          use_request_model = ?, allow_user_api_key_without_login = ?, api_key = NULL, api_key_env = ?,
-          point_cost = ?, sort_order = ?, is_active = ?, is_default_route = ?, updated_at = ?
-      WHERE route_id = ?
-    `,
-    [
-      row.label,
-      row.description,
-      row.route_family,
-      row.line_value,
-      row.transport,
-      row.mode,
-      row.base_url,
-      row.generate_path,
-      row.task_path,
-      row.content_path,
-      row.upstream_model,
-      row.use_request_model ? 1 : 0,
-      row.allow_user_api_key_without_login ? 1 : 0,
-      row.api_key_env,
-      row.point_cost,
-      row.sort_order,
-      row.is_active ? 1 : 0,
-      row.is_default_route ? 1 : 0,
-      nowDb,
-      row.route_id,
-    ],
-  );
-};
 
 const mapRowToRoute = (row, { includeSecrets = false } = {}) => ({
   id: trimToString(row.route_id),
@@ -147,6 +110,7 @@ const ensureVideoRouteSchema = async () => {
   if (!routeSchemaPromise) {
     routeSchemaPromise = (async () => {
       const pool = await getPool();
+      await registerRouteCatalog(pool, { catalogName: "video-routes", tableName: "video_routes" });
       await pool.execute(`
         CREATE TABLE IF NOT EXISTS video_routes (
           route_id VARCHAR(120) PRIMARY KEY,
@@ -204,37 +168,33 @@ const ensureVideoRouteSchema = async () => {
           MODIFY COLUMN point_cost DECIMAL(10,1) NOT NULL DEFAULT 0
         `);
       }
-      await pool.execute(
-        `
-          UPDATE video_routes
-          SET allow_user_api_key_without_login = 1
-          WHERE transport = 'openai-video'
-            AND mode = 'async'
-            AND LOWER(base_url) LIKE '%api.bltcy.ai%'
-        `,
-      );
-
-      await withTransaction(async (connection) => {
-        const nowDb = toDbDateTime();
-        for (const row of buildStaticRows()) {
-          await connection.execute(
-            `INSERT IGNORE INTO video_routes (
-              route_id,label,description,route_family,line_value,transport,mode,base_url,generate_path,
-              task_path,content_path,upstream_model,use_request_model,allow_user_api_key_without_login,api_key,api_key_env,point_cost,sort_order,
-              is_active,is_default_route,created_at,updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [
-              row.route_id, row.label, row.description, row.route_family, row.line_value, row.transport, row.mode,
-              row.base_url, row.generate_path, row.task_path, row.content_path, row.upstream_model, row.use_request_model ? 1 : 0,
-              row.allow_user_api_key_without_login ? 1 : 0,
-              row.api_key, row.api_key_env, row.point_cost, row.sort_order, row.is_active ? 1 : 0,
-              row.is_default_route ? 1 : 0, nowDb, nowDb,
-            ],
-          );
-          await syncGrokMouxihubRoute(connection, row, nowDb);
-        }
-      });
-    })();
+      await withTransaction((connection) => initializeRouteCatalogOnce(connection, {
+        catalogName: "video-routes",
+        countSql: "SELECT COUNT(*) AS total FROM video_routes",
+        seed: async () => {
+          const nowDb = toDbDateTime();
+          for (const row of buildStaticRows()) {
+            await connection.execute(
+              `INSERT INTO video_routes (
+                route_id,label,description,route_family,line_value,transport,mode,base_url,generate_path,
+                task_path,content_path,upstream_model,use_request_model,allow_user_api_key_without_login,api_key,api_key_env,point_cost,sort_order,
+                is_active,is_default_route,created_at,updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                row.route_id, row.label, row.description, row.route_family, row.line_value, row.transport, row.mode,
+                row.base_url, row.generate_path, row.task_path, row.content_path, row.upstream_model, row.use_request_model ? 1 : 0,
+                row.allow_user_api_key_without_login ? 1 : 0,
+                row.api_key, row.api_key_env, row.point_cost, row.sort_order, row.is_active ? 1 : 0,
+                row.is_default_route ? 1 : 0, nowDb, nowDb,
+              ],
+            );
+          }
+        },
+      }));
+    })().catch((error) => {
+      routeSchemaPromise = null;
+      throw error;
+    });
   }
   await routeSchemaPromise;
   return true;
