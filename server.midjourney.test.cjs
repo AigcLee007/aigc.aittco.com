@@ -99,7 +99,7 @@ test('Midjourney V8.2 uses Fast Imagine, preserves task IDs, and settles points 
     headers: { 'content-type': 'application/json', 'x-auth-session': session.sessionToken }, ...opts,
   });
   const modelId = 'midjourney-v8.2';
-  const routeId = 'midjourney-v8.2-mouxihub-fast';
+  const routeId = 'midjourney-v8.2-mouxihub-proxy-fast';
   const requestBody = { modelId, routeId, prompt: 'A winter evening --version 7 --relax', aspect_ratio: '3:4', n: 1, clientRequestId: 'mj-success' };
   const submit = (url, body) => request(url, { method: 'POST', body: JSON.stringify(body) });
   const modelsBefore = await (await request('/api/image-models/catalog')).json();

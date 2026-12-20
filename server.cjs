@@ -46,9 +46,19 @@ const {
   buildHiggsfieldImageInput, submitHiggsfieldImage, pollHiggsfieldImage,
 } = require("./higgsfieldImageApi.cjs");
 const {
-  MODEL_ID: MIDJOURNEY_IMAGE_MODEL, DISCOUNT_ROUTE_ID, isMidjourneyImageRoute, getMidjourneyApiKey,
+  MODEL_ID: MIDJOURNEY_GROUP_MODEL, DISCOUNT_ROUTE_ID, isMidjourneyImageRoute: isMidjourneyGroupRoute,
+  normalizeMidjourneyImageRequest, normalizeMidjourneyImageTask,
+} = require("./midjourneyImagePolicy.cjs");
+const mouxihubMJ = require("./mouxihubMidjourneyApi.cjs");
+const {
+  MODEL_ID: MIDJOURNEY_IMAGE_MODEL, isMidjourneyImageRoute, getMidjourneyApiKey,
   isMidjourneyRouteReady, buildMidjourneyInput, submitMidjourneyImage, pollMidjourneyImage,
 } = require("./midjourneyImageApi.cjs");
+// The official discount line shares a model with OSODM but uses Fast Imagine.
+const isFastImagineRoute = route => isMidjourneyImageRoute(route) || mouxihubMJ.isMouxihubMidjourneyRoute(route);
+const isFastImagineJob = job => job.modelId === MIDJOURNEY_IMAGE_MODEL ||
+  (job.modelId === MIDJOURNEY_GROUP_MODEL && job.routeId === mouxihubMJ.ROUTE_ID);
+
 const {
   MODEL_ID: METASO_IMAGE_MODEL, isMetasoImageRoute, isMetasoRouteReady,
   buildMetasoImageInput, submitMetasoImage, pollMetasoImage,
@@ -263,7 +273,7 @@ const resolveImageRoute = async (routeId, { includeInactive = false, routeFamily
     return null;
   }
   if (isHiggsfieldImageModel(routeFamily) && fallbackRoute.modelFamily !== routeFamily) return null;
-  if (routeFamily === MIDJOURNEY_IMAGE_MODEL && fallbackRoute.modelFamily !== routeFamily) return null;
+  if ([MIDJOURNEY_IMAGE_MODEL, MIDJOURNEY_GROUP_MODEL].includes(routeFamily) && fallbackRoute.modelFamily !== routeFamily) return null;
   if (routeFamily === METASO_IMAGE_MODEL && !isMetasoImageRoute(fallbackRoute)) return null;
 
   return getImageRouteById(fallbackRoute.id, {
@@ -308,7 +318,7 @@ const normalizeAuthorization = (value) => {
   return `Bearer ${cleaned.replace(/\s+/g, "")}`;
 };
 const allowsDirectUserApiKeyRoute = (route) => {
-  return !isHiggsfieldImageRoute(route) && !isMidjourneyImageRoute(route) && !isMetasoImageRoute(route) &&
+  return !isHiggsfieldImageRoute(route) && !isFastImagineRoute(route) && !isMetasoImageRoute(route) &&
     route?.allowUserApiKeyWithoutLogin === true;
 };
 const shouldUseUserProvidedApiKey = (route, fallbackAuthorization) =>
@@ -392,7 +402,7 @@ const toPublicImageRouteCatalog = (catalog = {}) => ({
   defaultNanoBananaLine: String(catalog.defaultNanoBananaLine || "line1").trim(),
   routes: Array.isArray(catalog.routes) ? catalog.routes
     .filter(route => !isHiggsfieldImageRoute(route) || hasHiggsfieldImageKey())
-    .filter(route => !isMidjourneyImageRoute(route) || isMidjourneyRouteReady(route))
+    .filter(route => !isFastImagineRoute(route) || isMidjourneyRouteReady(route))
     .filter(route => !isMetasoImageRoute(route) || isMetasoRouteReady(route))
     .map(toPublicImageRoute) : [],
 });
@@ -686,7 +696,7 @@ const resolveRequestedImageModel = async (requestBody = {}) => {
     return getImageModelById(modelId, { includeInactive: true });
   }
   if (['Midjourney v8.2-特惠', 'mj-v8.2'].includes(requestBody?.model)) {
-    return getImageModelById(MIDJOURNEY_IMAGE_MODEL, { includeInactive: true });
+    return getImageModelById(MIDJOURNEY_GROUP_MODEL, { includeInactive: true });
   }
   return getImageModelByRequestModel(requestBody?.model, { includeInactive: true });
 };
@@ -4189,7 +4199,7 @@ const legacyImageGenerateHandler = async (req, res) => {
       }
     }
 
-    if (isMidjourneyImageRoute(route)) finalRequestBody = normalizeMidjourneyImageRequest(requestBody);
+    if (isMidjourneyGroupRoute(route)) finalRequestBody = normalizeMidjourneyImageRequest(requestBody);
     if (isGptImageAnimationRoute(route)) {
       Object.assign(finalRequestBody, getGptImageAnimationFields(route, requestBody));
       finalRequestBody.size = normalizeAnimationSize(finalRequestBody.size);
@@ -4217,7 +4227,7 @@ const legacyImageGenerateHandler = async (req, res) => {
       modelId: requestedImageModel?.id || null,
       modelName: requestedImageModel?.label || requestBody.model,
       route,
-      quantity: isMidjourneyImageRoute(route) ? 4 : requestBody.n,
+      quantity: isMidjourneyGroupRoute(route) ? 4 : requestBody.n,
       aspectRatio: requestBody.aspect_ratio || null,
       outputSize: requestBody.size || requestBody.image_size || null,
       uiMode,
@@ -4608,7 +4618,7 @@ const legacyImageGenerateHandler = async (req, res) => {
       { retries: 1, delayMs: 700, label: `generate-${route.id}` },
     );
 
-    if (isMidjourneyImageRoute(route)) response.data = normalizeMidjourneyImageTask(response.data);
+    if (isMidjourneyGroupRoute(route)) response.data = normalizeMidjourneyImageTask(response.data);
 
     if (isSyncLine) {
       const syncImmediateResultUrls = extractResultUrlsFromPayload(response.data);
@@ -4997,7 +5007,7 @@ const legacyImageEditHandler = async (req, res) => {
     if (!route || (!route.editPath && route.transport !== 'openai-image')) {
       return sendUserFacingGenerationError(res, 400, new Error("图片编辑线路不存在或已停用，请联系管理员"));
     }
-    if (isMidjourneyImageRoute(route)) {
+    if (isMidjourneyGroupRoute(route)) {
       return sendUserFacingGenerationError(res, 400, new Error('Midjourney 参考图请使用生成接口，不支持局部编辑'));
     }
     try { getGptImageAnimationFields(route, requestBody); }
@@ -5771,7 +5781,7 @@ const pollImageTaskAndSettle = async ({
   }
 
   const upstreamTaskId = decodedTask?.upstreamTaskId || normalizedTaskId;
-  if (isHiggsfieldImageRoute(route) || isMidjourneyImageRoute(route) || isMetasoImageRoute(route)) {
+  if (isHiggsfieldImageRoute(route) || isFastImagineRoute(route) || isMetasoImageRoute(route)) {
     throw Object.assign(new Error("Image task not found"), { status: 404 });
   }
   const localJob = getLocalImageJob(upstreamTaskId);
@@ -5872,7 +5882,7 @@ const pollImageTaskAndSettle = async ({
     responseData = response.data;
   }
 
-  if (isMidjourneyImageRoute(route)) responseData = normalizeMidjourneyImageTask(responseData);
+  if (isMidjourneyGroupRoute(route)) responseData = normalizeMidjourneyImageTask(responseData);
   const taskStatus = extractResultStatus(responseData);
   if (isTaskSuccessStatus(taskStatus)) {
     const latestGenerationRecord =
@@ -6240,10 +6250,11 @@ const executeLegacyImageHandler = async (job, body, context) => {
     await registerPendingTask(taskId, { routeId: route.id, accountId: billingAccount.accountId, chargeId: charge?.chargeId || null });
     return { task_id: taskId, status: "queued" };
   }
-  if (job.modelId === MIDJOURNEY_IMAGE_MODEL) {
+  if (isFastImagineJob(job)) {
     const route = await resolveImageRoute(job.routeId);
-    if (!isMidjourneyImageRoute(route) || !isMidjourneyRouteReady(route)) throw new Error("Midjourney 渠道未启用或配置不完整");
-    const { payload, aspectRatio } = buildMidjourneyInput(body);
+    if (!isFastImagineRoute(route) || !isMidjourneyRouteReady(route)) throw new Error("Midjourney 渠道未启用或配置不完整");
+    const grouped = job.modelId === MIDJOURNEY_GROUP_MODEL;
+    const { payload, aspectRatio } = grouped ? mouxihubMJ.buildMidjourneyInput(body) : buildMidjourneyInput(body);
     const billingAccount = await requireBillingAccount(req);
     const action = payload.base64Array.length ? "edit" : "generate";
     const charge = await reservePoints(billingAccount.accountId, route.pointCost, {
@@ -6251,7 +6262,7 @@ const executeLegacyImageHandler = async (job, body, context) => {
     });
     await buildGenerationRecordPayload({
       req, billingAccount, actionName: action, route, modelId: job.modelId, modelName: "Midjourney V8.2",
-      prompt: body.prompt, quantity: 1, aspectRatio, uiMode: body.uiMode,
+      prompt: body.prompt, quantity: grouped ? 4 : 1, aspectRatio, uiMode: body.uiMode,
       meta: { transport: route.transport, routeMode: route.mode, clientLiveTaskIds: normalizeClientLiveTaskIds(body.clientLiveTaskIds || body.clientLiveTaskId) },
     });
     const upstreamId = await submitMidjourneyImage(buildRouteUrl(route, route.generatePath), getMidjourneyApiKey(route), payload, context.signal);
@@ -6295,7 +6306,7 @@ const imageJobService = createImageJobService({
     getHealth: () => imageJobAssets.getHealth(),
   }, logger,
   extractResultUrls: extractResultUrlsFromPayload,
-  forceKeepAsset: job => isHiggsfieldImageModel(job.modelId) || [MIDJOURNEY_IMAGE_MODEL, METASO_IMAGE_MODEL].includes(job.modelId),
+  forceKeepAsset: job => isHiggsfieldImageModel(job.modelId) || isFastImagineJob(job) || job.modelId === METASO_IMAGE_MODEL,
   execute: executeLegacyImageHandler,
   poll: async (job, context) => {
     if (job.modelId === METASO_IMAGE_MODEL) {
@@ -6304,10 +6315,10 @@ const imageJobService = createImageJobService({
     if (isHiggsfieldImageModel(job.modelId)) {
       return pollHiggsfieldImage(parseImageTaskToken(job.innerTaskId)?.upstreamTaskId, { signal: context.signal });
     }
-    if (job.modelId === MIDJOURNEY_IMAGE_MODEL) {
+    if (isFastImagineJob(job)) {
       const task = parseImageTaskToken(job.innerTaskId);
-      const route = task && await resolveImageRoute(task.routeId, { includeInactive: true });
-      if (!isMidjourneyImageRoute(route) || !getMidjourneyApiKey(route)) return { status: "failed", error: "Midjourney 渠道配置已失效" };
+      const route = task?.routeId === job.routeId && await resolveImageRoute(task.routeId, { includeInactive: true });
+      if (!isFastImagineRoute(route) || !getMidjourneyApiKey(route)) return { status: "failed", error: "Midjourney 渠道配置已失效" };
       return pollMidjourneyImage(buildRouteUrl(route, route.taskPath, { taskId: task.upstreamTaskId }), getMidjourneyApiKey(route), context.signal);
     }
     return pollImageTaskAndSettle({
@@ -6371,20 +6382,26 @@ const validateImageJobRequest = async (req, endpoint, selection = null) => {
     });
     return user;
   }
-  if (isMidjourneyImageRoute(route) || (model?.id || body.modelId) === MIDJOURNEY_IMAGE_MODEL) {
-    if (!isMidjourneyImageRoute(route) || route.modelFamily !== MIDJOURNEY_IMAGE_MODEL ||
-      model?.isActive === false || (body.modelId && body.modelId !== MIDJOURNEY_IMAGE_MODEL) ||
-      (model && model.id !== MIDJOURNEY_IMAGE_MODEL) || endpoint === "/api/gemini/generate") {
+  if (isFastImagineRoute(route) || (model?.id || body.modelId) === MIDJOURNEY_IMAGE_MODEL) {
+    const grouped = mouxihubMJ.isMouxihubMidjourneyRoute(route) && route.modelFamily === MIDJOURNEY_GROUP_MODEL;
+    const expectedModel = grouped ? MIDJOURNEY_GROUP_MODEL : MIDJOURNEY_IMAGE_MODEL;
+    if ((!grouped && !isMidjourneyImageRoute(route)) || route.modelFamily !== expectedModel ||
+      model?.isActive === false || (body.modelId && body.modelId !== expectedModel) ||
+      (model && model.id !== expectedModel) || endpoint === "/api/gemini/generate") {
       throw Object.assign(new Error("所选线路、接口与 Midjourney 模型不匹配"), { status: 400 });
     }
     if (!isMidjourneyRouteReady(route)) throw Object.assign(new Error("Midjourney 渠道尚未配置密钥或积分价格"), { status: 503 });
-    const input = buildMidjourneyInput(body);
+    const input = grouped ? mouxihubMJ.buildMidjourneyInput(body) : buildMidjourneyInput(body);
     if (endpoint === "/api/edit" && !input.payload.base64Array.length) throw Object.assign(new Error("图片编辑需要参考图"), { status: 400 });
     await requireBillingAccount(req);
     delete body.size;
     delete body.image_size;
-    Object.assign(body, { modelId: MIDJOURNEY_IMAGE_MODEL, routeId: route.id, model: route.upstreamModel, aspect_ratio: input.aspectRatio, n: 1, storageMode: "stable" });
+    Object.assign(body, { modelId: expectedModel, routeId: route.id, model: route.upstreamModel, aspect_ratio: input.aspectRatio, n: 1, storageMode: "stable" });
     return user;
+  }
+  if (isMidjourneyGroupRoute(route)) {
+    if (endpoint !== "/api/generate") throw Object.assign(new Error("Midjourney requires /api/generate"), { status: 400 });
+    normalizeMidjourneyImageRequest(body);
   }
   if (isHiggsfieldImageRoute(route) || isHiggsfieldImageModel(model?.id || body.modelId)) {
     const modelId = route.modelFamily;
@@ -6471,7 +6488,7 @@ const imageRouteAdapter = (endpoint, legacy) => async (req, res) => {
       const model = await resolveRequestedImageModel(req.body);
       const route = await resolveImageRoute(req.body.routeId, { routeFamily: model?.routeFamily });
       if (!isHiggsfieldImageRoute(route) && !isHiggsfieldImageModel(model?.id || req.body.modelId) &&
-        !isMidjourneyImageRoute(route) && !isMetasoImageRoute(route) &&
+        !isFastImagineRoute(route) && !isMetasoImageRoute(route) &&
         ![MIDJOURNEY_IMAGE_MODEL, METASO_IMAGE_MODEL].includes(model?.id || req.body.modelId)) return legacy(req, res);
       selection = { model, route };
       req.body.clientRequestId ||= req.body.client_request_id || crypto.randomUUID();

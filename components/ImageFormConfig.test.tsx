@@ -78,3 +78,9 @@ describe('ImageFormConfig transfer controls', () => {
     expect(screen.getAllByText(/4\.5/).length).toBeGreaterThanOrEqual(2);
   });
 });
+
+it('prices the official Midjourney line per four-image group', async () => {
+  useSelectionStore.setState({ imageModel: 'midjourney-v8.2-tehui', imageLine: '官转特价线路', imageSize: '1k', quantity: 1 });
+  render(<ImageFormConfig />);
+  expect(await screen.findByText(/每组 8\.0 点，每组通常返回 4 张原图/)).toBeTruthy();
+});

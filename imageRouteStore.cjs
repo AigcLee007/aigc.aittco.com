@@ -288,7 +288,7 @@ const mapRowToRoute = (row, { includeSecrets = false } = {}) =>
       ? parsePoint(process.env.MOUXIHUB_MIDJOURNEY_POINT_COST, 0) : 0),
     sizeOverrides: getMergedSizeOverrides(row),
     supportedQualities: getMergedSupportedQualities(row),
-    resultKind: row.transport === MIDJOURNEY_IMAGE_TRANSPORT ? "inline" : normalizeResultKind(row.result_kind, row.base_url),
+    resultKind: row.transport === MIDJOURNEY_IMAGE_TRANSPORT || isMouxihubMidjourneyRoute({ id: row.route_id }) ? "inline" : normalizeResultKind(row.result_kind, row.base_url),
     sortOrder: parseInteger(row.sort_order, 0),
     isActive: parseBoolean(row.is_active, true),
     isDefaultRoute: parseBoolean(row.is_default_route, false),
@@ -680,7 +680,7 @@ const getImageRouteById = async (
 const getImageRoutePricing = async () => {
   const catalog = await getImageRouteCatalog();
   return catalog.routes
-    .filter(route => !isMidjourneyImageRoute(route) || isMidjourneyRouteReady(route))
+    .filter(route => !(isMidjourneyImageRoute(route) || isMouxihubMidjourneyRoute(route)) || isMidjourneyRouteReady(route))
     .filter(route => !isMetasoImageRoute(route) || isMetasoRouteReady(route)).map((route) => ({
     routeId: route.id,
     label: route.label,

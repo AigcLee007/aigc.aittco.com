@@ -60,9 +60,10 @@ test('Midjourney V8.2 uses Fast Imagine, preserves task IDs, and settles points 
       return new Response(`{"code":22,"result":${submissions.length === 1 ? taskId : failedTaskId}}`);
     }
     polls.push(url);
+    if (polls.length === 1) return Response.json({ code: 1, mj_id: taskId, status: 'IN_PROGRESS', progress: '30%' });
     return url.endsWith(`/${failedTaskId}/fetch`)
       ? Response.json({ status: 'FAILURE', failReason: 'provider refused fixture-midjourney-key' })
-      : Response.json({ status: 'SUCCESS', imageUrl: composite, imageUrls: originals.map(url => ({ url })) });
+      : Response.json({ code: 1, mj_id: taskId, status: 'SUCCESS', progress: '100%', image_url: composite, image_urls: JSON.stringify(originals.map(url => ({ url }))) });
   };
   const assets = require('./imageJobAssets.cjs');
   const createAssets = assets.createImageJobAssets;
@@ -100,7 +101,7 @@ test('Midjourney V8.2 uses Fast Imagine, preserves task IDs, and settles points 
   });
   const modelId = 'midjourney-v8.2-tehui';
   const routeId = 'midjourney-v8.2-mouxihub-fast';
-  const requestBody = { modelId, routeId, prompt: 'A winter evening --version 7 --relax', aspect_ratio: '3:4', n: 1, clientRequestId: 'mj-success' };
+  const requestBody = { modelId, routeId, prompt: 'A winter evening --version 7 --relax', asyncTask: true, size: '1k', image_size: '1k', aspect_ratio: '16:9', n: 1, clientRequestId: 'mj-success' };
   const submit = (url, body) => request(url, { method: 'POST', body: JSON.stringify(body) });
   const catalogBefore = await (await request('/api/image-routes/catalog')).json();
   assert.equal(catalogBefore.routes.some(route => route.id === routeId), false);
@@ -137,8 +138,8 @@ test('Midjourney V8.2 uses Fast Imagine, preserves task IDs, and settles points 
     assert.deepEqual(Buffer.from(await (await request(resultUrl)).arrayBuffer()), images[index]);
   }
   assert.equal(records.get('record-1').resultUrls.length, 4);
-  assert.deepEqual(submissions, [{ prompt: 'A winter evening --ar 3:4 --v 8.2', base64Array: [reference] }]);
-  assert.deepEqual(polls, [`https://api.mouxihub.com/mj-fast/mj/task/${taskId}/fetch`]);
+  assert.deepEqual(submissions, [{ prompt: 'A winter evening --ar 16:9 --v 8.2', base64Array: [reference] }]);
+  assert.deepEqual(polls, Array(2).fill(`https://api.mouxihub.com/mj-fast/mj/task/${taskId}/fetch`));
   assert.equal((await billing.getAccountSummary(account.accountId)).points, 2);
 
   await billing.rechargeAccount(account.accountId, 8);
@@ -165,4 +166,12 @@ test('Midjourney accepts JSON-string image lists and falls back to a single-imag
   fetch.mock.mockImplementationOnce(async () => Response.json({ status: 'SUCCESS', imageUrl: composite, imageUrls: [] }), 1);
   assert.deepEqual(await pollMidjourneyImage(url, 'fixture-key'), { status: 'success', results: [first, second] });
   assert.deepEqual(await pollMidjourneyImage(url, 'fixture-key'), { status: 'success', results: [composite] });
+});
+
+test('Fast Imagine also accepts a task record with mj_id', async t => {
+  const { submitMidjourneyImage } = require('./midjourneyImageApi.cjs');
+  const mj_id = '1797772030728452';
+  t.mock.method(global, 'fetch', async () => Response.json({ code: 1, mj_id, status: 'IN_PROGRESS' }));
+  const url = 'https://api.mouxihub.com/mj-fast/mj/submit/imagine';
+  assert.equal(await submitMidjourneyImage(url, 'fixture-key', { prompt: 'valley' }), mj_id);
 });

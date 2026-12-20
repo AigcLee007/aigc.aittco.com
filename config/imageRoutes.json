@@ -806,7 +806,7 @@
       "sortOrder": 0
     },
     {
-      "id": "midjourney-v8.2-mouxihub-fast",
+      "id": "midjourney-v8.2-mouxihub-proxy-fast",
       "label": "Mouxihub Fast",
       "modelFamily": "midjourney-v8.2",
       "line": "mouxihub-fast",

@@ -154,7 +154,7 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
   const currentTotalCost = currentUnitCost * Math.max(1, Number(quantity || 1));
   const isHiggsfield = getHiggsfieldImageOptions(currentModel.id) !== null;
   const isMetaso = selectedRoute.transport === 'metaso-image';
-  const isMidjourney = selectedRoute.transport === 'midjourney-proxy';
+  const isMidjourney = isMidjourneyImageModel(currentModel.id);
   const supportedQualities = useMemo(
     () => getImageRouteSupportedQualities(selectedRoute),
     [selectedRoute],

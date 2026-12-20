@@ -57,10 +57,10 @@ async function submitMidjourneyImage(url, key, payload, signal) {
   if (![1, 22].includes(Number(value?.code))) {
     throw new Error(providerError(value?.description, key, 'Midjourney 未接受绘图任务'));
   }
-  let taskId = value.result;
+  let taskId = value.result ?? value.mj_id;
   if (typeof taskId === 'number') {
     // The upstream examples include numeric Discord IDs larger than Number.MAX_SAFE_INTEGER.
-    const literal = [...raw.matchAll(/"result"\s*:\s*(\d+)(?=\s*[,}])/g)];
+    const literal = [...raw.matchAll(/"(?:result|mj_id)"\s*:\s*(\d+)(?=\s*[,}])/g)];
     taskId = literal.length === 1 ? literal[0][1] : '';
   }
   if (typeof taskId !== 'string' || !validTaskId.test(taskId)) throw new Error('Midjourney 未返回有效任务 ID');
@@ -104,7 +104,7 @@ async function pollMidjourneyImage(url, key, signal) {
     return { status: 'success', results: readImageResults(value) };
   }
   if (['FAILURE', 'FAILED', 'CANCEL', 'CANCELLED', 'MODAL'].includes(status)) {
-    return { status: 'failed', error: providerError(value.failReason || value.description, key, `Midjourney 任务状态：${status}`) };
+    return { status: 'failed', error: providerError(value.failReason || value.fail_reason || value.description, key, `Midjourney 任务状态：${status}`) };
   }
   if (value?.code != null && ![1, 22].includes(Number(value.code))) {
     return { status: 'failed', error: providerError(value.description, key, 'Midjourney 查询任务失败') };
