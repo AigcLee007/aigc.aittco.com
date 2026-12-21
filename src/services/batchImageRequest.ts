@@ -134,6 +134,15 @@ export function buildBatchImageRequest(input: BatchImageRequestInput): BatchImag
     throw new Error('至少需要一张参考图');
   }
 
+  if (input.modelId === 'midjourney-v9') {
+    const references = input.mode === 'i2i' ? input.references : [];
+    if (references.length > 5) throw new Error('Midjourney V9 最多支持 5 张参考图');
+    return { endpoint: 'generate', payload: {
+      modelId: input.modelId, routeId: input.route.id, model: modelNameForRequest(input),
+      prompt: input.prompt, aspect_ratio: input.aspectRatio, image_size: '1k', n: 1,
+      hd: false, expectedPoints: input.route.pointCost, images: references,
+    } };
+  }
   if (isGeminiNativeImageRoute(input.route)) return buildGeminiRequest(input);
 
   if (['higgsfield-image', 'midjourney-proxy', 'metaso-image'].includes(input.route.transport)) {

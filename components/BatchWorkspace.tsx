@@ -82,7 +82,7 @@ export const BatchWorkspace: React.FC<{
   const selectedThinkingLevel = thinkingLevelOptions.includes(String(selected?.settings.nanoBananaThinkingLevel || '').toUpperCase())
     ? String(selected?.settings.nanoBananaThinkingLevel).toUpperCase()
     : 'MEDIUM';
-  const quantityUnit = route?.transport === 'midjourney-proxy' ? '组' : '张';
+  const quantityUnit = model.id === 'midjourney-v9' || route?.transport === 'midjourney-proxy' ? '组' : '张';
   const sizes = selected ? controller.getBatchSizes(selected.settings.modelId, route) : [];
   const inputGroups = selected?.groups || [];
   const taskByGroup = useMemo(() => {

@@ -160,7 +160,7 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
     videoGenerationMode, videoStartFrame, videoLastFrame, videoKeyframes, videoGenerateAudio,
     imageModel, setImageModel,
     imageLine, setImageLine,
-    nanoBananaBackground, nanoBananaWebSearch, nanoBananaLayers,
+    nanoBananaBackground, nanoBananaWebSearch, nanoBananaLayers, mj9Hd,
     gptImageQuality,
     gptImageOutputFormat, gptImageComplexity, gptGifFrameCount, gptGifFrameDuration,
     grokReferenceMode,
@@ -186,7 +186,9 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
   const isRouteKNanoBanana3 = isNanoBanana3Model && selectedImageRoute.line === 'routek';
   const higgsfieldOptions = getHiggsfieldImageOptions(selectedImageModelConfig.id);
   const isMetasoImage = selectedImageRoute.transport === 'metaso-image';
-  const imageReferenceLimit = isMetasoImage ? 3 : higgsfieldOptions?.maxReferences ?? (isGptImageCompatibleModel(selectedImageModelConfig.id) ? 16 : 10);
+  const imageReferenceLimit = selectedImageModelConfig.id === 'midjourney-v9'
+    ? getImageModelMaxReferenceImages(selectedImageModelConfig.id)
+    : isMetasoImage ? 3 : higgsfieldOptions?.maxReferences ?? (isGptImageCompatibleModel(selectedImageModelConfig.id) ? 16 : 10);
   const selectedVideoRoute = getSelectedVideoRoute(videoModel, videoLine);
   const selectedVideoModelConfig = getVideoModelById(videoModel);
   const isGrokVideoModel = videoModel === 'grok-imagine-video-1.5';
@@ -783,7 +785,9 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
     setError(null);
     let effectiveRatio = aspectRatio;
 
-    if (aspectRatio === 'Smart') {
+    if (selectedImageModelConfig.id === 'midjourney-v9' && aspectRatio === 'Smart') {
+      effectiveRatio = 'auto';
+    } else if (aspectRatio === 'Smart') {
       if (isImg2ImgMode && selectedNodes.length > 0) {
         effectiveRatio = findClosestRatio(selectedNodes[0].width / selectedNodes[0].height);
       } else if (effectiveReferenceImages.length > 0) {
@@ -1031,11 +1035,15 @@ const ControlPanel: React.FC<ControlPanelProps> = React.memo(({ onInitGeneration
         const referenceFields = references.length > 1 ? { images: references }
           : references.length === 1 ? { image: references[0] } : {};
         for (let group = 0; group < quantity; group++) {
+          const hd = !!mj9Hd && !!selectedImageRoute.mj9Prices?.hd;
           const ids = onInitGenerations(4, currentPrompt, effectiveRatio);
           void generateImageApi(apiKey, {
             model: modelName, modelId: selectedImageModelConfig.id, routeId: selectedImageRoute.id,
             prompt: currentPrompt, size: imageSize, image_size: imageSize, aspect_ratio: effectiveRatio,
             quality: ['0.25', '0.5', '1', '2'].includes(gptImageQuality) ? gptImageQuality : '1',
+            ...(selectedImageModelConfig.id === 'midjourney-v9' ? {
+              hd, expectedPoints: hd ? selectedImageRoute.mj9Prices?.hd : selectedImageRoute.pointCost,
+            } : {}),
             n: 1, clientLiveTaskIds: ids, ...referenceFields,
           }).then((result: any) => {
             if (result.taskId) ids.forEach(id => onUpdateGeneration(id, null, undefined, result.taskId));

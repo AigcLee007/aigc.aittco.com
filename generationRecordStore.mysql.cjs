@@ -476,6 +476,11 @@ const listGenerationRecordsForUser = async (userId, options = {}) => {
 
   const where = ["user_id = ?"];
   const params = [normalizedUserId];
+  if (options.mj9Only) where.push("model_id = 'midjourney-v9'");
+  if (options.mj9Key) {
+    where.push("model_id = 'midjourney-v9' AND JSON_UNQUOTE(JSON_EXTRACT(meta_json, '$.mj9.ref')) = ?");
+    params.push(options.mj9Key);
+  }
   const taskIds = (options.taskIds || []).slice(0, 100);
   if (taskIds.length) {
     const slots = taskIds.map(() => '?').join(',');

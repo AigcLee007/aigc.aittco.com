@@ -1,3 +1,4 @@
+const mj9 = require('./midjourneyV9.cjs');
 const staticCatalog = require("./config/imageRoutes.json");
 const { initializeCatalogOnce, registerRouteCatalog, initializeRouteCatalogOnce } = require("./imageCatalogInitialization.cjs");
 const { isMouxihubMidjourneyRoute } = require("./mouxihubMidjourneyApi.cjs");
@@ -286,6 +287,7 @@ const mapRowToRoute = (row, { includeSecrets = false } = {}) =>
     apiKeyEnv: row.transport === METASO_TRANSPORT ? METASO_API_KEY_ENV : trimToString(row.api_key_env || ""),
     pointCost: parsePoint(row.point_cost, 0) || (row.transport === MIDJOURNEY_IMAGE_TRANSPORT
       ? parsePoint(process.env.MOUXIHUB_MIDJOURNEY_POINT_COST, 0) : 0),
+    ...(row.model_family === mj9.MODEL ? { mj9Prices: mj9.prices(row.mj9_prices) } : {}),
     sizeOverrides: getMergedSizeOverrides(row),
     supportedQualities: getMergedSupportedQualities(row),
     resultKind: row.transport === MIDJOURNEY_IMAGE_TRANSPORT || isMouxihubMidjourneyRoute({ id: row.route_id }) ? "inline" : normalizeResultKind(row.result_kind, row.base_url),
@@ -376,6 +378,7 @@ const ensureImageRouteSchema = async () => {
           size_overrides LONGTEXT NULL,
           supported_qualities LONGTEXT NULL,
           result_kind VARCHAR(16) NULL,
+          mj9_prices TEXT NULL,
           sort_order INT NOT NULL DEFAULT 0,
           is_active TINYINT(1) NOT NULL DEFAULT 1,
           is_default_route TINYINT(1) NOT NULL DEFAULT 0,
@@ -386,6 +389,11 @@ const ensureImageRouteSchema = async () => {
           INDEX idx_image_routes_family_line (model_family, line_value)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
       `);
+      const [mjPriceColumns] = await pool.execute("SHOW COLUMNS FROM image_routes LIKE 'mj9_prices'");
+      if (!mjPriceColumns?.length) {
+        try { await pool.execute("ALTER TABLE image_routes ADD COLUMN mj9_prices TEXT NULL"); }
+        catch (error) { if (error.code !== 'ER_DUP_FIELDNAME') throw error; }
+      }
       const [allowUserKeyColumns] = await pool.execute(
         "SHOW COLUMNS FROM image_routes LIKE 'allow_user_api_key_without_login'",
       );
@@ -823,6 +831,9 @@ const validateRoutePayload = (input = {}, { partial = false } = {}) => {
     next.api_key = sanitizeApiKey(input.apiKey);
   }
 
+  if (Object.prototype.hasOwnProperty.call(input, "mj9Prices")) {
+    next.mj9_prices = JSON.stringify(mj9.prices(input.mj9Prices));
+  }
   if (!partial || Object.prototype.hasOwnProperty.call(input, "pointCost")) {
     next.point_cost = parsePoint(input.pointCost, 0);
   }
@@ -991,9 +1002,9 @@ const createManagedImageRoute = async (input = {}) => {
           transport, mode, base_url, generate_path, task_path,
           edit_path, chat_path, upstream_model, use_request_model,
           allow_user_api_key_without_login,
-          api_key, api_key_env, point_cost, size_overrides, supported_qualities, result_kind, sort_order, is_active,
+          api_key, api_key_env, point_cost, size_overrides, supported_qualities, result_kind, mj9_prices, sort_order, is_active,
           is_default_route, is_default_nano_banana_line, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
       [
         payload.route_id,
@@ -1017,6 +1028,7 @@ const createManagedImageRoute = async (input = {}) => {
         payload.size_overrides || null,
         payload.supported_qualities || null,
         payload.result_kind || null,
+        payload.mj9_prices || null,
         payload.sort_order || 0,
         payload.is_active ?? 1,
         payload.is_default_route || 0,
@@ -1043,6 +1055,8 @@ const updateManagedImageRoute = async (routeId, patch = {}) => {
 
   const payload = validateRoutePayload(patch, { partial: true });
   delete payload.route_id;
+  // The editor never reads a secret back. A price-only edit must preserve the imported key.
+  if (routeIdValue === mj9.ROUTE && patch.apiKey === '') delete payload.api_key;
   payload.updated_at = toDbDateTime();
 
   return withTransaction(async (connection) => {

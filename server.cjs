@@ -49,6 +49,8 @@ const {
   MODEL_ID: MIDJOURNEY_GROUP_MODEL, DISCOUNT_ROUTE_ID, isMidjourneyImageRoute: isMidjourneyGroupRoute,
   normalizeMidjourneyImageRequest, normalizeMidjourneyImageTask,
 } = require("./midjourneyImagePolicy.cjs");
+const mj9 = require("./midjourneyV9.cjs");
+const { createV9Jobs } = require("./midjourneyV9Jobs.cjs");
 const mouxihubMJ = require("./mouxihubMidjourneyApi.cjs");
 const {
   MODEL_ID: MIDJOURNEY_IMAGE_MODEL, isMidjourneyImageRoute, getMidjourneyApiKey,
@@ -375,6 +377,7 @@ const toPublicImageRoute = (route = {}) => ({
   ...(isHiggsfieldImageRoute(route) || isMetasoImageRoute(route) ? { editPath: route.editPath || "" } : {}),
   allowUserApiKeyWithoutLogin: allowsDirectUserApiKeyRoute(route),
   pointCost: toPointNumber(route.pointCost || 0),
+  ...(route.modelFamily === mj9.MODEL ? { mj9Prices: mj9.prices(route.mj9Prices) } : {}),
   sizeOverrides: toPublicImageRouteSizeOverrides(route.sizeOverrides),
   supportedQualities: Array.isArray(route.supportedQualities)
     ? route.supportedQualities
@@ -404,6 +407,7 @@ const toPublicImageRouteCatalog = (catalog = {}) => ({
   defaultNanoBananaLine: String(catalog.defaultNanoBananaLine || "line1").trim(),
   routes: Array.isArray(catalog.routes) ? catalog.routes
     .filter(route => !isHiggsfieldImageRoute(route) || hasHiggsfieldImageKey())
+    .filter(route => route.modelFamily !== mj9.MODEL || mj9.available(route))
     .filter(route => !isFastImagineRoute(route) || isMidjourneyRouteReady(route))
     .filter(route => !isMetasoImageRoute(route) || isMetasoRouteReady(route))
     .map(toPublicImageRoute) : [],
@@ -2700,6 +2704,12 @@ app.get("/api/generation-records", async (req, res) => {
       taskIds,
     });
 
+    for (const record of result.records || []) {
+      if (record.meta?.mj9) {
+        const { upstream, keyStamp, ...details } = record.meta.mj9;
+        record.meta = { ...record.meta, mj9: details };
+      }
+    }
     res.json({
       success: true,
       ...result,
@@ -3043,16 +3053,18 @@ app.get("/api/image-models/catalog", async (_req, res) => {
   try {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     const [catalog, imageRoutes] = await Promise.all([getImageModelCatalog(), getImageRouteCatalog()]);
+    const showV9 = imageRoutes.routes.some(mj9.available);
     const showMidjourney = imageRoutes.routes.some(route => isMidjourneyImageRoute(route) && isMidjourneyRouteReady(route));
     const showMetaso = imageRoutes.routes.some(route => isMetasoImageRoute(route) && isMetasoRouteReady(route));
     const models = catalog.models
       .filter(model => !isHiggsfieldImageModel(model.id) || hasHiggsfieldImageKey())
+      .filter(model => model.id !== mj9.MODEL || showV9)
       .filter(model => model.id !== MIDJOURNEY_IMAGE_MODEL || showMidjourney)
       .filter(model => model.id !== METASO_IMAGE_MODEL || showMetaso);
     res.json({
       success: true,
       ...catalog,
-      models,
+      models: mj9.orderForDisplay(models),
     });
   } catch (error) {
     res.status(500).json({ error: error.message || "Failed to load image model catalog" });
@@ -6228,9 +6240,17 @@ const executeHiggsfieldImage = async (job, req, context) => {
   await registerPendingTask(taskId, { routeId: route.id, accountId: billingAccount.accountId, chargeId: charge?.chargeId || null });
   return { task_id: taskId, status: "queued" };
 };
+const v9Jobs = createV9Jobs({
+  route: resolveImageRoute, model: getImageModelById, key: getRouteAuthorization,
+  record: getGenerationRecordByTaskId, list: listGenerationRecordsForUser,
+  find: imageJobStore.findByRequest, get: imageJobStore.get, update: imageJobStore.update,
+  enqueue: input => imageJobService.submit(input),
+  account: requireBillingAccount, charge: reservePoints, create: buildGenerationRecordPayload,
+});
 const executeLegacyImageHandler = async (job, body, context) => {
   const handlers = { "/api/generate": legacyImageGenerateHandler, "/api/edit": legacyImageEditHandler, "/api/gemini/generate": legacyGeminiGenerateHandler, "/api/upscale": upscaleImageHandler };
   const req = makeWorkerRequest(body, context);
+  if (job.modelId === mj9.MODEL) return v9Jobs.execute(job, body, context, req);
   if (isHiggsfieldImageModel(job.modelId)) return executeHiggsfieldImage(job, req, context);
   if (job.modelId === METASO_IMAGE_MODEL) {
     const route = await resolveImageRoute(job.routeId);
@@ -6308,9 +6328,10 @@ const imageJobService = createImageJobService({
     getHealth: () => imageJobAssets.getHealth(),
   }, logger,
   extractResultUrls: extractResultUrlsFromPayload,
-  forceKeepAsset: job => isHiggsfieldImageModel(job.modelId) || isFastImagineJob(job) || job.modelId === METASO_IMAGE_MODEL,
+  forceKeepAsset: job => job.modelId === mj9.MODEL || isHiggsfieldImageModel(job.modelId) || isFastImagineJob(job) || job.modelId === METASO_IMAGE_MODEL,
   execute: executeLegacyImageHandler,
   poll: async (job, context) => {
+    if (job.modelId === mj9.MODEL) return v9Jobs.poll(job, context);
     if (job.modelId === METASO_IMAGE_MODEL) {
       return pollMetasoImage(parseImageTaskToken(job.innerTaskId)?.upstreamTaskId, context.signal);
     }
@@ -6331,16 +6352,18 @@ const imageJobService = createImageJobService({
   },
   compensate: async original => {
     const job = await recoverJobCharge(original);
-    if (job.innerTaskId) await settlePendingTaskOriginal(job.innerTaskId, "FAILED");
+    if (job.innerTaskId && !job.mj9) await settlePendingTaskOriginal(job.innerTaskId, "FAILED");
     if (job.accountId && job.chargeId) await refundPointsOriginal(job.accountId, job.chargeId, { reason: "image_job_failed", imageJobId: job.taskId });
     if (job.generationRecordId) await completeGenerationRecord(job.generationRecordId, { status: "FAILED", errorMessage: job.error || "Image task failed", meta: { imageJobId: job.taskId } });
   },
   settleSuccess: async job => {
-    if (job.innerTaskId) await settlePendingTaskOriginal(job.innerTaskId, "SUCCESS");
+    if (job.innerTaskId && !job.mj9) await settlePendingTaskOriginal(job.innerTaskId, "SUCCESS");
     if (job.generationRecordId) await completeGenerationRecord(job.generationRecordId, {
       status: "SUCCESS", resultUrls: job.resultUrls || [], previewUrl: job.previewUrl || job.resultUrls?.[0] || null,
-      meta: { imageJobId: job.taskId, storageStatus: job.storageStatus, previewUrls: job.payload?.preview_urls || [] },
+      meta: { imageJobId: job.taskId, storageStatus: job.storageStatus, previewUrls: job.payload?.preview_urls || [],
+        ...(job.mj9 ? { mj9: { ...job.mj9, count: job.resultUrls?.length || job.mj9.count } } : {}) },
     });
+    if (job.mj9Next) await v9Jobs.chain(job);
   },
 });
 app.imageJobService = imageJobService;
@@ -6369,6 +6392,18 @@ const validateImageJobRequest = async (req, endpoint, selection = null) => {
   const model = selection ? selection.model : await resolveRequestedImageModel(body);
   const route = selection ? selection.route : await resolveImageRoute(body.routeId, { routeFamily: model?.routeFamily });
   if (!route) throw Object.assign(new Error("图片线路不存在或已停用"), { status: 400 });
+  if (model?.id === mj9.MODEL || body.modelId === mj9.MODEL || route.modelFamily === mj9.MODEL || route.id === mj9.ROUTE) {
+    if (model?.id !== mj9.MODEL || body.modelId !== mj9.MODEL || endpoint !== "/api/generate" || body.mjAction) {
+      throw Object.assign(new Error("V9 模型和线路不匹配"), {status:400});
+    }
+    mj9.validateRoute(route);
+    await v9Jobs.config();
+    const plan = mj9.initial(body, route);
+    if (body.expectedPoints != null && body.expectedPoints !== plan.points) throw Object.assign(new Error("V9 价格已变化，请刷新"),{status:409});
+    await requireBillingAccount(req);
+    Object.assign(body,{routeId:route.id, model:plan.payload.model, expectedPoints:plan.points, aspect_ratio:plan.payload.size, image_size:"1K", n:1, storageMode:"standard"});
+    return user;
+  }
   if (isMetasoImageRoute(route) || (model?.id || body.modelId) === METASO_IMAGE_MODEL) {
     if (!isMetasoImageRoute(route) || route.modelFamily !== METASO_IMAGE_MODEL ||
       model?.id !== METASO_IMAGE_MODEL || model.isActive === false || endpoint === "/api/gemini/generate") {
@@ -6489,7 +6524,8 @@ const imageRouteAdapter = (endpoint, legacy) => async (req, res) => {
     if (req.body.asyncTask !== true) {
       const model = await resolveRequestedImageModel(req.body);
       const route = await resolveImageRoute(req.body.routeId, { routeFamily: model?.routeFamily });
-      if (!isHiggsfieldImageRoute(route) && !isHiggsfieldImageModel(model?.id || req.body.modelId) &&
+      if (route?.modelFamily !== mj9.MODEL && route?.id !== mj9.ROUTE && model?.id !== mj9.MODEL && req.body.modelId !== mj9.MODEL &&
+        !isHiggsfieldImageRoute(route) && !isHiggsfieldImageModel(model?.id || req.body.modelId) &&
         !isFastImagineRoute(route) && !isMetasoImageRoute(route) &&
         ![MIDJOURNEY_IMAGE_MODEL, METASO_IMAGE_MODEL].includes(model?.id || req.body.modelId)) return legacy(req, res);
       selection = { model, route };
@@ -6501,7 +6537,7 @@ const imageRouteAdapter = (endpoint, legacy) => async (req, res) => {
       const route = await resolveImageRoute(req.body?.routeId, {
         routeFamily: requestedImageModel?.routeFamily,
       });
-      if (shouldUseUserProvidedApiKey(route, req.headers.authorization)) {
+      if (route?.id !== mj9.ROUTE && requestedImageModel?.id !== mj9.MODEL && shouldUseUserProvidedApiKey(route, req.headers.authorization)) {
         const clean = { ...req.body }; delete clean.asyncTask; delete clean.clientRequestId; req.body = clean;
         return legacy(req, res);
       }
@@ -6516,6 +6552,32 @@ const imageRouteAdapter = (endpoint, legacy) => async (req, res) => {
     return respondWithUserFacingGenerationError(res, error, 500);
   }
 };
+const mj9Endpoint = handler => async (req, res) => {
+  try {
+    const user = await requireAuthUser(req);
+    await ensureImageJobsStarted();
+    res.setHeader("Cache-Control","no-store");
+    res.json(await handler(user,req));
+  } catch (error) {
+    if (sendAuthError(res,error)) return;
+    if ([400,404,409,429,503].includes(error.status)) return res.status(error.status).json({error:error.message});
+    return res.status(500).json({error:"V9 操作暂不可用，请检查线路或稍后重试"});
+  }
+};
+app.get("/api/mj9/history", mj9Endpoint(async (user, req) => {
+  const taskId = String(req.query.taskId || "");
+  const result = await listGenerationRecordsForUser(user.userId, {
+    mj9Only: true, status: "SUCCESS", mediaType: "IMAGE", pageSize: 8,
+    taskIds: taskId ? [taskId] : [], page: req.query.page,
+  });
+  return { page: result.page, totalPages: result.totalPages,
+    records: result.records.filter(r => r.meta?.mj9 && r.modelId === mj9.MODEL).map(r => ({
+      taskId: r.taskId, prompt: r.prompt, action: mj9.names[r.meta.mj9.action], size: r.outputSize,
+      urls: r.resultUrls, previews: r.meta.previewUrls, createdAt: r.createdAt,
+    })) };
+}));
+app.get("/api/mj9/options/:id/:index", mj9Endpoint((user, req) => v9Jobs.options(user.userId,req.params.id,Number(req.params.index))));
+app.post("/api/mj9/actions", generateLimiter, mj9Endpoint((user, req) => v9Jobs.submit(user,req.body || {})));
 app.post("/api/generate", generateLimiter, imageRouteAdapter("/api/generate", legacyImageGenerateHandler));
 app.post("/api/edit", generateLimiter, imageRouteAdapter("/api/edit", legacyImageEditHandler));
 app.post("/api/gemini/generate", generateLimiter, imageRouteAdapter("/api/gemini/generate", legacyGeminiGenerateHandler));

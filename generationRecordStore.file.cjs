@@ -266,6 +266,8 @@ const listGenerationRecordsForUser = async (userId, options = {}) => {
   return withStore((store) => {
     const filtered = store.records.filter((record) => {
       if (String(record.userId || "").trim() !== normalizedUserId) return false;
+      if (options.mj9Only && record.modelId !== "midjourney-v9") return false;
+      if (options.mj9Key && (record.modelId !== 'midjourney-v9' || parseJsonMeta(record.meta)?.mj9?.ref !== options.mj9Key)) return false;
       if (taskIds.size && !taskIds.has(record.taskId) && !taskIds.has(parseJsonMeta(record.meta)?.imageJobId)) return false;
       if (mediaType !== "ALL" && normalizeMediaType(record.mediaType) !== mediaType) {
         return false;

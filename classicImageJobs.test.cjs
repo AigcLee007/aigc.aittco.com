@@ -348,3 +348,36 @@ test('Classic Nano Banana 3 uses route sizes, native controls and per-image laye
   assert.equal(byId('nb3Layers').disabled, true);
   window.close();
 });
+
+test('Classic V8.2 sends ordered intact references on stable and discount routes, one job per group', async () => {
+  const {normalizeMidjourneyImageRequest} = require('./midjourneyImagePolicy.cjs');
+  const selectedModel = {id:'midjourney-v8.2-tehui'};
+  const start = bridgeSource.indexOf('    const isV9 = selectedModel.id');
+  const end = bridgeSource.indexOf('\n  };',start);
+  assert.ok(start > 0 && end > start);
+  const submit = bridgeSource.slice(start,end);
+  for (const routeId of ['midjourney-v8.2-osodm-wending','midjourney-v8.2-mouxihub-fast']) {
+    const selectedRoute = require('./config/imageRoutes.json').routes.find(r=>r.id===routeId);
+    const image = 'data:image/png;base64,YQ==';
+    for (const refs of [[image],[],[image,'https://example.test/ref.png','data:image/jpeg;base64,Yg==']]) {
+      const calls = [];
+      const scope = {selectedModel,selectedRoute,requestModel:selectedRoute.upstreamModel,
+        normalizedRefImages:refs,submitReferenceIndices:[],normalizedRequestSize:'1k',
+        size:'1K',ratio:'1:1',currentPrompt:'silk scarf',getGrokPrompt:p=>p,
+        createClassicCollageFromSrcs:async()=> 'data:image/png;base64,Yw==',
+        createSubmitSettledTracker:()=>()=>{},batchSize:1,createLiveTask:n=>'live-'+n,
+        setTimeout:fn=>fn(),key:'',runToken:1,promptBaseText:'silk scarf',modelLabel:'MJ',routeLabel:routeId,
+        submitSingleTask:(body,key,size,index,options)=>calls.push({body,options})};
+      await vm.runInNewContext('(async()=>{'+submit+'})()',scope);
+      assert.equal(calls.length,1);
+      const {body,options}=calls[0];
+      const normalized=normalizeMidjourneyImageRequest(body);
+      assert.deepEqual(normalized.images || (normalized.image?[normalized.image]:[]),refs);
+      assert.equal(body.prompt,'silk scarf');
+      assert.equal(body.routeId,routeId);
+      assert.equal(body.hd,undefined);
+      assert.equal(options.expectedCount,4);
+      assert.equal(new Set(options.liveTaskIds).size,4);
+    }
+  }
+});

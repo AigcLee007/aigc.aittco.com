@@ -45,6 +45,8 @@ interface SelectionStore {
   thinkingLevel: string;
   nanoBananaBackground: 'AUTO' | 'OPAQUE' | 'TRANSPARENT';
   nanoBananaWebSearch: boolean;
+  mj9Hd: boolean;
+  setMj9Hd: (enabled: boolean) => void;
   nanoBananaLayers: boolean;
   quantity: number;
   videoAspectRatio: string;
@@ -324,6 +326,7 @@ export const useSelectionStore = create<SelectionStore>()(
       thinkingLevel: 'none',
       nanoBananaBackground: 'AUTO',
       nanoBananaWebSearch: false,
+      mj9Hd: false,
       nanoBananaLayers: false,
       quantity: 1,
       videoAspectRatio: '16:9',
@@ -414,6 +417,7 @@ export const useSelectionStore = create<SelectionStore>()(
       setThinkingLevel: (val) => set(state => { state.thinkingLevel = val; }),
       setNanoBananaBackground: (val) => set(state => { state.nanoBananaBackground = val; }),
       setNanoBananaWebSearch: (enabled) => set(state => { state.nanoBananaWebSearch = enabled; }),
+      setMj9Hd: (enabled) => set(state => { state.mj9Hd = enabled; }),
       setNanoBananaLayers: (val) => set(state => { state.nanoBananaLayers = val; }),
       setQuantity: (val) => set(state => {
         state.quantity = [1, 2, 4, 8, 16].includes(Number(val)) ? Number(val) : 1;

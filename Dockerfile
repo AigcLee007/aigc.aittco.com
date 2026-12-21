@@ -39,6 +39,8 @@ COPY seedreamImagePolicy.cjs ./
 COPY imageModelCompatibility.cjs ./
 COPY gptImageAnimationPolicy.cjs ./
 COPY midjourneyImagePolicy.cjs ./
+COPY midjourneyV9.cjs ./
+COPY midjourneyV9Jobs.cjs ./
 COPY mouxihubMidjourneyApi.cjs ./
 COPY imageRouteCompatibility.cjs ./
 COPY visionaryImageApi.cjs ./

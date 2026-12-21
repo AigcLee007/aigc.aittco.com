@@ -47,6 +47,7 @@ export interface AdminImageRoutePayload {
   allowUserApiKeyWithoutLogin?: boolean;
   apiKeyEnv?: string;
   apiKey?: string;
+  mj9Prices?: Record<string, number>;
   pointCost?: number;
   sizeOverrides?: ImageRouteSizeOverrideMap;
   supportedQualities?: ImageRouteConfig['supportedQualities'];

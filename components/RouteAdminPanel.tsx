@@ -1,3 +1,4 @@
+import { Mj9Prices } from './Mj9Prices';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Loader2,
@@ -73,6 +74,7 @@ const mapRouteToForm = (route: AdminImageRoute): AdminImageRoutePayload => ({
   useRequestModel: route.useRequestModel === true,
   apiKeyEnv: route.apiKeyEnv || '',
   apiKey: '',
+  mj9Prices: route.mj9Prices,
   pointCost: route.pointCost || 0,
   sortOrder: route.sortOrder || 0,
   isActive: route.isActive !== false,
@@ -188,6 +190,7 @@ const RouteAdminPanel: React.FC<RouteAdminPanelProps> = ({ session }) => {
         upstreamModel: form.upstreamModel?.trim() || '',
         apiKeyEnv: form.apiKeyEnv?.trim() || '',
         apiKey: form.apiKey?.trim() || '',
+        mj9Prices: form.mj9Prices,
         pointCost: roundNonNegativePoint(form.pointCost || 0, 0),
         sortOrder: Number(form.sortOrder || 0),
       };
@@ -577,6 +580,7 @@ const RouteAdminPanel: React.FC<RouteAdminPanelProps> = ({ session }) => {
                 className="h-10 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-white placeholder:text-gray-500 focus:border-white/20 focus:outline-none"
               />
             </div>
+            {form.modelFamily === 'midjourney-v9' && <Mj9Prices prices={form.mj9Prices} onChange={mj9Prices => setForm(prev => ({ ...prev, mj9Prices }))} />}
 
             <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
               <label className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-gray-200">

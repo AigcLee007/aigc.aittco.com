@@ -1077,7 +1077,7 @@ function patchClassicLiveCard(card, task, primary) {
     card = document.createElement("div");
     card.innerHTML = '<div class="classic-live-media"><div class="classic-live-meta"><span class="classic-live-chip"></span><span class="classic-live-meta-end"><span class="classic-live-time"></span><span class="history-cache-badge cloud"></span></span></div></div><div class="classic-live-info"><div><div class="classic-live-prompt"></div><div class="classic-live-config"></div></div><div class="classic-live-actions"></div></div>';
     const actions = card.querySelector(".classic-live-actions");
-    for (const [action, label] of [["upscale", "8K超清"], ["compare", "对比"], ["zoom", "放大"], ["download", "下载原图"], ["folder", "📂"], ["fast", "快速下载"], ["regen", "重生"], ["ref", "参考"], ["copy", "复制图片"], ["recover", "从本地恢复"], ["delete", "删除"]]) {
+    for (const [action, label] of [["mj9", "V9 操作"], ["upscale", "8K超清"], ["compare", "对比"], ["zoom", "放大"], ["download", "下载原图"], ["folder", "📂"], ["fast", "快速下载"], ["regen", "重生"], ["ref", "参考"], ["copy", "复制图片"], ["recover", "从本地恢复"], ["delete", "删除"]]) {
       const button = document.createElement("button"); button.type = "button"; button.className = "classic-live-action-btn" + (action === "upscale" ? " is-primary-action" : ""); button.dataset.action = action;
       if (action === "upscale") {
         const badge = document.createElement("img"); badge.src = "/8k-ultra-hd.svg"; badge.alt = ""; badge.setAttribute("aria-hidden", "true");
@@ -1088,6 +1088,7 @@ function patchClassicLiveCard(card, task, primary) {
       if (action === "folder") { button.title = "下载的图片在哪里"; button.setAttribute("aria-label", "下载的图片在哪里"); }
       button.onclick = event => {
         event.stopPropagation(); const src = card.dataset.fullUrl;
+        if (action === "mj9") window.MJ9.open({taskId:card.dataset.mj9Task,index:Number(card.dataset.mj9Index),uiMode:'classic'});
         if (action === "zoom") openLightbox(src);
         if (action === "download") downloadSingleImg(src);
         if (action === "upscale") window.openClassicUpscale?.(src, card.dataset.prompt || "");
@@ -1117,11 +1118,14 @@ function patchClassicLiveCard(card, task, primary) {
   card.querySelector(".classic-live-prompt").textContent = task.prompt || "未记录提示词";
   const showName = typeof classicDisplayName === "function" ? classicDisplayName : (kind, value) => String(value || "");
   card.querySelector(".classic-live-config").textContent = [showName("model", task.modelLabel), showName("route", task.routeLabel), task.size, task.ratio].filter(Boolean).join(" / ");
+  card.dataset.mj9Task = task.jobId || task.taskId || "";
+  card.dataset.mj9Index = String(Number(task.outputIndex || 0) + 1);
   card.dataset.fastUrl = task.fastUrl || "";
   card.dataset.compareUrl = task.compareUrl || "";
   card.dataset.compareLabel = task.compareLabel || "";
   card.querySelectorAll("[data-action]").forEach(button => {
-    button.hidden = (button.dataset.action !== "delete" && task.status !== "success") || (button.dataset.action === "fast" && !task.fastUrl) || (button.dataset.action === "compare" && !task.compareUrl);
+    button.hidden = (button.dataset.action === "mj9" && (!card.dataset.mj9Task || !/^midjourney[ -]v9$/i.test(task.modelLabel))) ||
+      (button.dataset.action !== "delete" && task.status !== "success") || (button.dataset.action === "fast" && !task.fastUrl) || (button.dataset.action === "compare" && !task.compareUrl);
   });
   window.refreshClassicCacheBadge?.(card, task.assetId || task.id);
   return card;
@@ -1465,6 +1469,7 @@ function isClassicMidjourneyModel(modelId = null) {
 
 function getCurrentRefImageLimit(modelId = imageModel) {
   const selected = getClassicSelectedModelId(modelId);
+  if (selected === "midjourney-v9" || selected === "midjourney-v8.2-tehui") return 5;
   if (selected === "higgsfield-soul-2") return 1;
   if (selected === "higgsfield-soul-cinema") return 0;
   return isClassicGptImageModel(modelId) ? GPT_MAX_REF_IMAGES : DEFAULT_MAX_REF_IMAGES;
@@ -2420,7 +2425,10 @@ function getClassicCurrentPricing() {
   const size = getClassicCurrentSize(model);
   const quantity = getClassicQuantity();
   const nano = getClassicNanoSettings(model, route, size, refImages.length);
-  const unitCost = getClassicRouteCost(route, size, model?.selectorCost || 0) + (nano?.surcharge || 0);
+  const active = window.getClassicSubmitRoute?.();
+  const unitCost = active?.modelFamily === 'midjourney-v9'
+    ? (document.getElementById('mj9Mode')?.value === 'hd' && active.mj9Prices?.hd || active.pointCost)
+    : getClassicRouteCost(route, size, model?.selectorCost || 0) + (nano?.surcharge || 0);
   return {
     model,
     route,
@@ -2441,6 +2449,11 @@ function updateCurrentPriceCard() {
   const midjourney = isClassicMidjourneyModel(pricing.model?.id);
   meta.textContent = `${modelLabel} / ${routeLabel} / ${formatClassicSizeLabel(pricing.size)} / ${midjourney ? `${pricing.quantity} 组（${pricing.quantity * 4} 张），每张 ${formatClassicPoint(pricing.unitCost / 4)} 金币` : `${pricing.quantity} 张`}`;
   total.textContent = `${formatClassicPoint(pricing.totalCost)} 🪙`;
+
+  if (pricing.model?.id === 'midjourney-v9') {
+    const mode = document.getElementById('mj9Mode')?.value === 'hd' ? 'HD' : '标准';
+    meta.textContent = [modelLabel, routeLabel, mode, pricing.quantity + ' 组（每组 4 张）', formatClassicPoint(pricing.unitCost) + ' 点 / 组'].join(' / ');
+  }
 
   const modalMeta = document.getElementById("priceCurrentMeta");
   const modalTotal = document.getElementById("priceCurrentTotal");

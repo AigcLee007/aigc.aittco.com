@@ -195,6 +195,7 @@ function createImageJobService(options = {}) {
     ...(job.generationInfo ? { generationInfo: publicGenerationInfo(job.generationInfo) } : {}),
     clientRequestId:job.requestId,clientLiveTaskIds:job.clientLiveTaskIds||[],
     prompt:job.prompt||'',model:job.model||null,modelId:job.modelId||null,routeId:job.routeId||null,
+    ...(job.mj9Next ? { mj9Continuation: job.mj9Continuation || {pending:true} } : {}),
     ...(job.layers===true?{layers:true}:{}),
     outputSize:job.outputSize||null,aspectRatio:job.aspectRatio||null,uiMode:job.uiMode||'canvas',
     status:publicStatus(job),

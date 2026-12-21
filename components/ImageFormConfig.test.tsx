@@ -1,4 +1,6 @@
-import { act, render, screen } from '@testing-library/react';
+import { refreshImageModelCatalog } from '../src/config/imageModels';
+import { refreshImageRouteCatalog } from '../src/config/imageRoutes';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import imageModelCatalog from '../config/imageModels.json';
 import imageRouteCatalog from '../config/imageRoutes.json';
@@ -83,4 +85,29 @@ it('prices the official Midjourney line per four-image group', async () => {
   useSelectionStore.setState({ imageModel: 'midjourney-v8.2-tehui', imageLine: '官转特价线路', imageSize: '1k', quantity: 1 });
   render(<ImageFormConfig />);
   expect(await screen.findByText(/每组 8\.0 点，每组通常返回 4 张原图/)).toBeTruthy();
+});
+
+it('loads a managed V9 model, quotes HD by group and isolates its controls from V8.2', async () => {
+  const id = 'midjourney-v9';
+  const model = { ...imageModelCatalog.models.find(m => m.id === 'midjourney-v8.2-tehui'),
+    id, label: 'Midjourney V9', routeFamily: id, modelFamily: id, requestModel: id };
+  const route = { ...imageRouteCatalog.routes.find(r => r.id === 'midjourney-v8.2-osodm-wending'),
+    id: 'midjourney-v9-osodm-wending', modelFamily: id, pointCost: 16, mj9Prices: { hd: 21.5 } };
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) =>
+    new Response(JSON.stringify(String(input).includes('/image-models/catalog')
+      ? { ...imageModelCatalog, models: [...imageModelCatalog.models, model] }
+      : { ...imageRouteCatalog, routes: [...imageRouteCatalog.routes, route] }))));
+  await Promise.all([refreshImageModelCatalog(), refreshImageRouteCatalog()]);
+  useSelectionStore.setState({ imageModel: id, imageLine: '稳定线路', quantity: 2, mj9Hd: false });
+  const view = render(<ImageFormConfig />);
+  expect(screen.getByText(/每组 16.0 点/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('V9 生成模式'), { target: { value: 'hd' } });
+  expect(screen.getByText(/每组 21.5 点/)).toBeTruthy();
+  expect(screen.getByText('43.0')).toBeTruthy();
+  act(() => useSelectionStore.setState({ imageModel: 'midjourney-v8.2-tehui' }));
+  expect(screen.queryByLabelText('V9 生成模式')).toBeNull();
+  expect(screen.queryByText('V9 历史')).toBeNull();
+  view.unmount();
+  stubCatalogFetch();
+  await Promise.all([refreshImageModelCatalog(), refreshImageRouteCatalog()]);
 });

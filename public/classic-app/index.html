@@ -362,6 +362,8 @@
                       </div>
                     </div>
                     <!-- ... ratios truncated for brevity but essentially same ... -->
+                    <div class="dropdown-item mj9-only" style="display:none" data-value="mj9-auto" onclick="selectPill('ratioPill', this)"><span>自动比例</span></div>
+                    <div class="dropdown-item mj9-only" style="display:none" data-value="9:21" onclick="selectPill('ratioPill', this)"><span>9:21</span></div>
                     <div class="dropdown-item" data-value="21:9" onclick="selectPill('ratioPill', this)">
                       <div style="display: flex; align-items: center; gap: 10px;">
                         <div class="ratio-icon r-21-9"></div> <span>21:9</span>
@@ -485,6 +487,15 @@
               </div>
             </div>
 
+            <section id="mj9Settings" hidden>
+              <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:14px;border-radius:14px;background:#19191c;border:1px solid #303035;color:#eee;font-size:14px">
+                <select id="mj9Mode" aria-label="V9 生成模式" onchange="updateCurrentPriceCard()" style="padding:9px;border:1px solid #414145;border-radius:8px;background:#252529;color:white">
+                  <option value="standard">标准</option><option value="hd" disabled>HD</option>
+                </select>
+                <span style="flex:1 1 280px;line-height:1.6;color:#b8b8c2">每组先出 4 张 1K 图，可直接下载。HD 可提取 2K 高清原图。4K 放大和生成相似图片等操作按按钮标价计费。</span>
+                <button type="button" onclick="MJ9.open({uiMode:'classic'})" style="padding:9px 16px;border:1px solid #555;border-radius:8px;background:#29292e;color:#ffd60a">V9 历史</button>
+              </div>
+            </section>
             <div id="nb3Settings" hidden onchange="updateCurrentPriceCard()">
               <div class="nb3-options">
                 <label>背景
@@ -1248,10 +1259,11 @@
     <script src="/classic-app/image-job-client.js?v=classic_transfer_v2"></script>
     <script src="/classic-app/image-quality-policy.js?v=classic_quality_v1"></script>
     <script src="/shared/announcement-markup.js?v=ann_markup_v1"></script>
-    <script src="/classic-app/script.js?v=classic_private_v6_nb3"></script>
-    <script src="/classic-app/result-assets.js?v=classic_private_v3"></script>
+    <script src="/shared/mj9-actions.js?v=2"></script>
+    <script src="/classic-app/script.js?v=classic_private_v8_mjrefs"></script>
+    <script src="/classic-app/result-assets.js?v=classic_private_v4_mj9"></script>
     <script src="/shared/compare-slider.js?v=compare_v1"></script>
     <script src="/classic-app/upscale.js?v=classic_upscale_v3"></script>
-    <script src="/classic-app/unified-bridge.js?v=classic_live_v5_nb3"></script>
+    <script src="/classic-app/unified-bridge.js?v=classic_live_v8_mjrefs"></script>
   </body>
 </html>

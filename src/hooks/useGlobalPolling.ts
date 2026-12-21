@@ -367,7 +367,8 @@ export const useGlobalPolling = (
       if (!targetNodes.length) return;
       const liveIds = data.raw?.clientLiveTaskIds || data.raw?.client_live_task_ids;
       const resolvedTaskId = String(data.raw?.task_id || '');
-      if (data.isSuccess && data.urls.length > 1 && data.raw?.modelId === 'midjourney-v8.2') {
+      if (data.isSuccess && data.urls.length > 1 && (data.raw?.modelId === 'midjourney-v8.2' ||
+        (data.raw?.modelId === 'midjourney-v9' && targetNodes.length === 1 && (data.raw?.clientLiveTaskIds?.length || 0) <= 1))) {
         const anchor = targetNodes.find(node => (node.generationResultIndex ?? 0) === 0 && (!liveIds?.length || liveIds[0] === node.id));
         if (anchor) targetNodes.push(...addMidjourneyResultNodes(anchor, data.urls, resolvedTaskId || data.taskId));
       }

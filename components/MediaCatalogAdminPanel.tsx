@@ -1,3 +1,4 @@
+import { Mj9Prices } from './Mj9Prices';
 ﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Boxes,
@@ -343,7 +344,8 @@ const createImageRouteForm = (route?: Partial<AdminImageRoute>, family = 'defaul
     allowUserApiKeyWithoutLogin: route?.allowUserApiKeyWithoutLogin === true,
     apiKeyEnv: String(route?.apiKeyEnv || '').trim(),
     apiKey: '',
-    pointCost: roundNonNegativePoint(route?.pointCost || 5, 0),
+    pointCost: roundNonNegativePoint(route?.modelFamily === 'midjourney-v9' ? route.pointCost : route?.pointCost || 5, 0),
+    mj9Prices: route?.mj9Prices,
     sizeOverrides: route?.sizeOverrides,
     size1kUpstreamModel: String(size1k.upstreamModel || '').trim(),
     size1kPointCost: roundNonNegativePoint(size1k.pointCost || 0, 0),
@@ -567,7 +569,7 @@ const MediaCatalogAdminPanel: React.FC<MediaCatalogAdminPanelProps> = ({ session
           apiKeyEnv: imageRouteForm.apiKeyEnv?.trim() || '',
           apiKey: sanitizeApiKeyInput(imageRouteForm.apiKey),
           pointCost: roundNonNegativePoint(imageRouteForm.pointCost || 0, 0),
-          sizeOverrides: buildImageRouteSizeOverrides(imageRouteForm),
+          sizeOverrides: imageRouteForm.modelFamily === 'midjourney-v9' ? {} : buildImageRouteSizeOverrides(imageRouteForm),
           sortOrder: Number(imageRouteForm.sortOrder || 0),
         };
         const validationError = validateImageRoutePayload(payload);
@@ -1097,7 +1099,7 @@ const MediaCatalogAdminPanel: React.FC<MediaCatalogAdminPanelProps> = ({ session
           <Select value={imageRouteForm.transport} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, transport: e.target.value as AdminImageRoutePayload['transport'] }))}><option value="openai-image">openai-image</option><option value="gemini-native">gemini-native</option><option value="higgsfield-image">higgsfield-image</option><option value="midjourney-proxy">midjourney-proxy</option></Select>
           <Select value={imageRouteForm.mode} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, mode: e.target.value as AdminImageRoutePayload['mode'] }))}><option value="async">async</option><option value="sync">sync</option></Select>
           <Input value={imageRouteForm.baseUrl} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, baseUrl: e.target.value }))} placeholder="baseUrl" />
-          <Input type="number" step="0.1" min="0" value={String(imageRouteForm.pointCost || 0)} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, pointCost: roundNonNegativePoint(e.target.value, 0) }))} placeholder="默认点数" />
+          <label className={imageRouteForm.modelFamily === 'midjourney-v9' ? 'text-xs text-gray-300' : 'contents'}>{imageRouteForm.modelFamily === 'midjourney-v9' && '默认点数 · 标准生成 / 组'}<Input type="number" step="0.1" min="0" value={String(imageRouteForm.pointCost || 0)} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, pointCost: roundNonNegativePoint(e.target.value, 0) }))} placeholder="默认点数" /></label>
           <div className="sm:col-span-2"><Input value={imageRouteForm.generatePath} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, generatePath: e.target.value }))} placeholder="generatePath" /></div>
           <div className="sm:col-span-2"><Input value={imageRouteForm.taskPath || ''} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, taskPath: e.target.value }))} placeholder="taskPath" /></div>
           <div className="sm:col-span-2"><Input value={imageRouteForm.editPath || ''} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, editPath: e.target.value }))} placeholder="editPath" /></div>
@@ -1105,7 +1107,9 @@ const MediaCatalogAdminPanel: React.FC<MediaCatalogAdminPanelProps> = ({ session
           <div className="sm:col-span-2"><Input value={imageRouteForm.upstreamModel || ''} onChange={(e) => setImageRouteForm((prev) => ({ ...prev, upstreamModel: e.target.value }))} placeholder="默认 upstreamModel（未匹配到尺寸覆写时使用）" /></div>
         </div>
 
-        {imageRouteForm.transport === 'higgsfield-image' ? (
+        {imageRouteForm.modelFamily === 'midjourney-v9' ? (
+          <Mj9Prices prices={imageRouteForm.mj9Prices} onChange={mj9Prices => setImageRouteForm(prev => ({ ...prev, mj9Prices }))} />
+        ) : imageRouteForm.transport === 'higgsfield-image' ? (
           <div className="grid gap-3 sm:grid-cols-2">
             {HIGGSFIELD_RESOLUTIONS.map((resolution) => (
               <label key={resolution} className="space-y-1 text-xs text-gray-300">

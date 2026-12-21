@@ -1,3 +1,4 @@
+import { openMj9 } from '../src/services/mj9';
 import React, { useEffect, useMemo, useRef } from 'react';
 import { isGptImageAnimationRoute } from '../src/config/gptImageAnimation';
 import { useSelectionStore } from '../src/store/selectionStore';
@@ -60,8 +61,8 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
   restrictToDirectKeyCompatible = false,
   referenceImageCount = 0,
 }) => {
-  useImageRouteCatalog();
-  useImageModelCatalog();
+  const { catalog: routeCatalog } = useImageRouteCatalog();
+  const { catalog: modelCatalog } = useImageModelCatalog();
 
   const {
     aspectRatio,
@@ -76,7 +77,7 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
     setNanoBananaBackground,
     nanoBananaWebSearch,
     setNanoBananaWebSearch,
-    nanoBananaLayers,
+    nanoBananaLayers, mj9Hd, setMj9Hd,
     setNanoBananaLayers,
     referenceImages,
     quantity,
@@ -102,7 +103,7 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
         model.isActive !== false &&
         (restrictToDirectKeyCompatible ? canUseDirectUserApiKeyForImageModel(model.id) : true),
       ),
-    [restrictToDirectKeyCompatible],
+    [restrictToDirectKeyCompatible, modelCatalog],
   );
 
   const currentModel =
@@ -116,7 +117,7 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
         if (route.isActive === false) return false;
         return restrictToDirectKeyCompatible ? route.allowUserApiKeyWithoutLogin === true : true;
       }),
-    [currentModel.routeFamily, restrictToDirectKeyCompatible],
+    [currentModel.routeFamily, restrictToDirectKeyCompatible, routeCatalog],
   );
 
   const imageRouteOptions = useMemo(
@@ -126,7 +127,7 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
         recommendCompatible: restrictToDirectKeyCompatible,
         directKeyOnly: restrictToDirectKeyCompatible,
       }),
-    [currentModel.id, restrictToDirectKeyCompatible],
+    [currentModel.id, restrictToDirectKeyCompatible, routeCatalog],
   );
 
   const rawSizeOptions = getImageModelSizeOptions(currentModel.id);
@@ -148,7 +149,9 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
     ? normalizedSize
     : sizeOptions[0] || getDefaultImageSizeForModel(currentModel.id);
   const canUseNanoBananaLayers = isNanoBanana3 && effectiveSize !== '8k' && referenceImages.length > 0;
-  const currentUnitCost = getImageRoutePointCost(selectedRoute, effectiveSize, {
+  const isV9 = currentModel.id === 'midjourney-v9';
+  const hdPrice = selectedRoute.mj9Prices?.hd || 0;
+  const currentUnitCost = isV9 ? (mj9Hd && hdPrice ? hdPrice : selectedRoute.pointCost || 0) : getImageRoutePointCost(selectedRoute, effectiveSize, {
     layers: nanoBananaLayers && canUseNanoBananaLayers,
   });
   const currentTotalCost = currentUnitCost * Math.max(1, Number(quantity || 1));
@@ -257,15 +260,15 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
     return merged.filter(
       (option, index) =>
         merged.findIndex((item) => item.value === option.value) === index &&
-        (!isMidjourney || MIDJOURNEY_ASPECT_RATIOS.includes(option.value)),
+        (!isMidjourney || MIDJOURNEY_ASPECT_RATIOS.includes(option.value) || (isV9 && ['Smart', '9:21'].includes(option.value))),
     );
   }, [currentModel.id, currentModel.supportsCustomRatio, isHiggsfield, isMetaso]);
 
   useEffect(() => {
-    if (!isHiggsfield && !isMetaso) return;
+    if (!isHiggsfield && !isMetaso && !isV9) return;
     if (!ratioOptions.some(option => option.value === aspectRatio)) setAspectRatio('1:1');
     if (isHiggsfield && quantity !== 1 && quantity !== 4) setQuantity(1);
-  }, [isHiggsfield, isMetaso, ratioOptions, aspectRatio, quantity, setAspectRatio, setQuantity]);
+  }, [isHiggsfield, isMetaso, isV9, ratioOptions, aspectRatio, quantity, setAspectRatio, setQuantity]);
 
   const gridClass =
     currentModel.panelLayout === 'nano-banana'
@@ -292,7 +295,7 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
           icon: <ImageModelIcon modelId={model.id} iconKind={model.iconKind} variant="selector" />,
         };
       }),
-    [imageSize, restrictToDirectKeyCompatible, visibleImageModels],
+    [imageSize, restrictToDirectKeyCompatible, visibleImageModels, routeCatalog],
   );
 
   if (visibleImageModels.length === 0) {
@@ -399,6 +402,19 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
         </div>
       </div>
 
+      {isV9 && (
+        <section className="mt-3 space-y-2 text-xs text-gray-300">
+          <div className="flex items-center gap-2">
+            <select aria-label="V9 生成模式" className="min-w-0 flex-1 rounded-md border border-gray-600 bg-gray-800 p-2"
+              value={mj9Hd && hdPrice ? 'hd' : 'standard'} onChange={e => setMj9Hd(e.target.value === 'hd')}>
+              <option value="standard">标准 · {selectedRoute.pointCost} 金币 / 组</option>
+              <option value="hd" disabled={!hdPrice}>HD · {hdPrice ? hdPrice + ' 金币 / 组' : '未开放'}</option>
+            </select>
+            <button type="button" className="rounded-md border border-gray-600 px-3 py-2 hover:bg-white/10" onClick={() => openMj9()}>V9 历史</button>
+          </div>
+          <p className="leading-5 text-gray-400">每组先出 4 张 1K 图，可直接下载。HD 可提取 2K 高清原图。4K 放大和生成相似图片等操作按按钮标价计费。</p>
+        </section>
+      )}
       {isNanoBanana3 && (
         <div className="mt-2 grid grid-cols-[1fr_1fr_auto_auto] items-end gap-2">
           <div>
@@ -440,7 +456,7 @@ export const ImageFormConfig: React.FC<ImageFormConfigProps> = ({
       )}
 
       <div className="mt-2 flex items-center justify-between gap-2">
-        <TransferModeToggle supported={selectedRoute.resultKind === 'url'} />
+        <TransferModeToggle supported={!isV9 && selectedRoute.resultKind === 'url'} />
         <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px] text-gray-400" title="生成成功后保存到浏览器默认下载目录">
           <input
             type="checkbox"

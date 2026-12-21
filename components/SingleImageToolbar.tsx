@@ -1,3 +1,4 @@
+import { openMj9 } from '../src/services/mj9';
 import React from 'react';
 import { GitCompare } from 'lucide-react';
 import { useSelectionStore } from '../src/store/selectionStore';
@@ -42,6 +43,10 @@ const SingleImageToolbar: React.FC<SingleImageToolbarProps> = ({ onUpscale, onCo
         <UpscaleMark size={20} />
         {UPSCALE_MODE_LABEL}
       </button>
+      {node.taskId && node.generationInfo?.modelId === 'midjourney-v9' && (
+        <button type="button" className="shrink-0 rounded-xl bg-indigo-500 px-3 py-2 text-sm text-white hover:bg-indigo-400"
+          onClick={() => openMj9(node.taskId, (node.generationResultIndex ?? 0) + 1)}>V9 操作</button>
+      )}
       <ImageInfoButton key={node.id} image={node} />
       {canCompare && (
         <button

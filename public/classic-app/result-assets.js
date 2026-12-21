@@ -385,7 +385,8 @@
   function syncTransferToggle() {
     const toggle = root.document.getElementById('classicFastToggle');
     if (!toggle) return;
-    const supported = root.getClassicSubmitRoute?.()?.resultKind === 'url';
+    const route = root.getClassicSubmitRoute?.();
+    const supported = route?.modelFamily !== 'midjourney-v9' && route?.resultKind === 'url';
     const active = supported && store.getStorageModePreference?.() === 'fast';
     toggle.disabled = !supported;
     toggle.setAttribute('aria-checked', String(active));

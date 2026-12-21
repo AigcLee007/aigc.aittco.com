@@ -46,6 +46,7 @@ export interface ImageRouteConfig {
   useRequestModel?: boolean;
   allowUserApiKeyWithoutLogin?: boolean;
   apiKeyEnv?: string;
+  mj9Prices?: Record<string, number>;
   pointCost?: number;
   sizeOverrides?: ImageRouteSizeOverrideMap;
   supportedQualities?: ImageRouteQuality[];
@@ -152,6 +153,7 @@ const normalizeRoute = (route: Partial<ImageRouteConfig> = {}): ImageRouteConfig
   useRequestModel: route.useRequestModel === true,
   allowUserApiKeyWithoutLogin: route.allowUserApiKeyWithoutLogin === true,
   apiKeyEnv: String(route.apiKeyEnv || '').trim(),
+  ...(route.mj9Prices ? { mj9Prices: route.mj9Prices } : {}),
   pointCost: roundNonNegativePoint(route.pointCost || 0, 0),
   sizeOverrides: normalizeSizeOverrides(route.sizeOverrides),
   supportedQualities: normalizeSupportedQualities(route.supportedQualities),

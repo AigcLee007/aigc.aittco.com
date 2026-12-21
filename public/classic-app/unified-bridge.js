@@ -697,6 +697,7 @@
     upstreamModel: String(raw.upstreamModel || "").trim(),
     useRequestModel: raw.useRequestModel === true,
     requiresDataUriReferences: raw.requiresDataUriReferences === true,
+    mj9Prices: raw.mj9Prices || {},
     pointCost: toPointNumber(raw.pointCost || 0, 0),
     sizeOverrides: normalizeSizeOverrides(raw.sizeOverrides),
     isActive: raw.isActive !== false,
@@ -1313,7 +1314,9 @@
     pill.querySelectorAll(".dropdown-item").forEach((option) => {
       const ratio = String(option.getAttribute("data-value") || "").trim();
       const requiresModelRatio = useModelRatios || option.matches(".gemini-only-ratio, .metaso-only-ratio");
-      const visible = !requiresModelRatio || extraRatios.has(ratio);
+      const visible = model?.id === 'midjourney-v9'
+        ? ['mj9-auto','auto','1:1','2:3','3:2','3:4','4:3','5:4','4:5','16:9','9:16','21:9','9:21'].includes(ratio)
+        : !option.matches('.mj9-only') && (!requiresModelRatio || extraRatios.has(ratio));
       option.style.display = visible ? "" : "none";
     });
 
@@ -1580,6 +1583,17 @@
     renderModelMenu();
     renderLineMenu();
     renderSizeMenu();
+    const panel = document.getElementById('mj9Settings');
+    const mode = document.getElementById('mj9Mode');
+    if (panel && mode) {
+      const route = getCurrentRoute();
+      panel.hidden = getCurrentModel()?.id !== 'midjourney-v9';
+      const hd = route?.mj9Prices?.hd;
+      mode.options[0].textContent = '标准 · ' + (route?.pointCost || 0) + ' 金币 / 组';
+      mode.options[1].textContent = hd ? 'HD · ' + hd + ' 金币 / 组' : 'HD · 未开放';
+      mode.options[1].disabled = !hd;
+      if (!hd || panel.hidden) mode.value = 'standard';
+    }
     const isMidjourney = /^midjourney-/i.test(String(getCurrentModel()?.id || ''));
     const qtyPill = document.getElementById('qtyPill');
     if (qtyPill) {
@@ -3104,7 +3118,8 @@
     const tagState = typeof parsePromptTagState === "function" ? parsePromptTagState() : null;
     const promptBaseText = String(tagState?.promptWithoutTags || rawPrompt || "").trim();
     let ratio = String(document.getElementById("ratioPill")?.getAttribute("data-selected-value") || "16:9").trim();
-    if (ratio === "auto") {
+    if (ratio === "mj9-auto") ratio = "auto";
+    else if (ratio === "auto") {
       ratio = smartRatio || "1:1";
     }
     const size = String(document.getElementById("sizePill")?.getAttribute("data-selected-value") || "1K")
@@ -3398,6 +3413,9 @@
       return;
     }
 
+    const isV9 = selectedModel.id === 'midjourney-v9';
+    const groupedMidjourney = isV9 || selectedModel.id === 'midjourney-v8.2-tehui';
+    const hd = isV9 && document.getElementById('mj9Mode')?.value === 'hd';
     const promptForRequest = getGrokPrompt(currentPrompt, ratio, size, requestModel);
     const payloadBase = {
       modelId: selectedModel.id,
@@ -3405,6 +3423,7 @@
       uiMode: "classic",
       model: requestModel,
       prompt: promptForRequest,
+      ...(isV9 ? { hd, expectedPoints:hd ? selectedRoute.mj9Prices.hd : selectedRoute.pointCost } : {}),
       size: normalizedRequestSize,
       aspect_ratio: ratio,
       n: 1,
@@ -3415,7 +3434,8 @@
     if (normalizedRefImages.length > 0) {
       const isDoubaoModel = String(selectedModel?.sizeBehavior || "").startsWith("doubao");
       const isGrokModel = String(requestModel || "").startsWith("grok-");
-      if (["midjourney-proxy", "metaso-image"].includes(selectedRoute.transport)) {
+      // Both V8.2 routes validate individual URLs/data URLs before provider submission.
+      if (groupedMidjourney || ["midjourney-proxy", "metaso-image"].includes(selectedRoute.transport)) {
         payloadBase.images = normalizedRefImages;
       } else if (isDoubaoModel) {
         payloadBase.image = rawBase64Images.slice();
@@ -3460,7 +3480,8 @@
 
     const markSubmitSettled = createSubmitSettledTracker(batchSize);
     for (let i = 0; i < batchSize; i += 1) {
-      const liveTaskId = createLiveTask(i + 1);
+      const groupIds = groupedMidjourney ? Array.from({length:4}, (_, slot) => createLiveTask(i * 4 + slot + 1)) : [];
+      const liveTaskId = groupedMidjourney ? groupIds[0] : createLiveTask(i + 1);
       setTimeout(() => {
         submitSingleTask(
           {
@@ -3478,7 +3499,8 @@
             runToken,
             trackUi: true,
             liveTaskId,
-            liveTaskIds: liveTaskId ? [liveTaskId] : [],
+            expectedCount: groupedMidjourney ? 4 : 1,
+            liveTaskIds: groupedMidjourney ? groupIds : liveTaskId ? [liveTaskId] : [],
             promptSnapshot: promptBaseText,
             modelLabel,
             routeLabel,
